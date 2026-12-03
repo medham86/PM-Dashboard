@@ -1,8 +1,8 @@
-import { UserButton } from "@clerk/nextjs";
 import { getViewer } from "@/lib/auth";
 import { getT } from "@/lib/i18n/server";
 import LangToggle from "./LangToggle";
 import NavLinks from "./NavLinks";
+import UserMenu from "./UserMenu";
 
 export default async function AppShell({ children }: { children: React.ReactNode }) {
   const v = await getViewer();
@@ -25,7 +25,7 @@ export default async function AppShell({ children }: { children: React.ReactNode
               <span className="text-mut">{t(`role_${v.role}`)}</span>
             </span>
             <LangToggle />
-            <UserButton />
+            <UserMenu />
           </div>
         </div>
       </header>

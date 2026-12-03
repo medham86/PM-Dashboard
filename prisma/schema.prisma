@@ -12,25 +12,20 @@ enum WorkKind {
   PM
   EM
 }
-
 enum PackageStatus {
   OK
   NOK
 }
-
 enum FinalStatus {
   ACCEPTED
   REJECTED
   PIPELINE_L1
   PIPELINE_NFM
 }
-
 enum VisitMode {
   SITE
   OFFICE_AUDIT
 }
-
-
 
 model Site {
   code         String      @id            // text: "3011" and "U0743" both exist

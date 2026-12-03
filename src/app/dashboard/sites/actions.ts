@@ -29,16 +29,16 @@ export async function updateWorkOrder(id: number, field: "finalStatus" | "packag
 
   try {
     await db.$transaction([
-      db.workOrder.update({
-        where: { id },
-        data: field === "finalStatus" ? { finalStatus: next as FinalStatus | null } : { packageStatus: next as PackageStatus | null },
-      }),
-      db.auditLog.create({
-        data: { action: "STATUS_CHANGE", siteCode: wo.siteCode, workOrderId: id, field, oldValue: old, newValue: next, userId: v.id, userName: v.name },
-      }),
-    ]);
+    db.workOrder.update({
+      where: { id },
+      data: field === "finalStatus" ? { finalStatus: next as FinalStatus | null } : { packageStatus: next as PackageStatus | null },
+    }),
+    db.auditLog.create({
+      data: { action: "STATUS_CHANGE", siteCode: wo.siteCode, workOrderId: id, field, oldValue: old, newValue: next, userId: v.id, userName: v.name },
+    }),
+  ]);
   } catch (e) {
-    console.error("updateWorkOrder failed", e);
+    console.error("updateWorkOrder failed:", e);
     return { ok: false, message: t("save_failed") };
   }
   revalidatePath("/dashboard", "layout");
@@ -72,7 +72,8 @@ export async function createSite(_: NewSiteState, fd: FormData): Promise<NewSite
   const status = s("status");
   const month = /^\d{4}-\d{2}$/.test(s("planned")) ? new Date(`${s("planned")}-01T00:00:00Z`) : null;
 
-  await db.$transaction([
+  try {
+    await db.$transaction([
     db.site.upsert({
       where: { code }, update: {},
       create: { code, nfmRegion, subRegion, priority: s("priority") || null, siteClass: s("class") || null, powerType: power || null, hasGenerator: /generator/i.test(power) },
@@ -82,6 +83,10 @@ export async function createSite(_: NewSiteState, fd: FormData): Promise<NewSite
     }),
     db.auditLog.create({ data: { action: "SITE_CREATED", siteCode: code, newValue: fy, userId: v.id, userName: v.name } }),
   ]);
+  } catch (e) {
+    console.error("createSite failed:", e);
+    return { message: t("save_failed") };
+  }
   revalidatePath("/dashboard", "layout");
   redirect(`/dashboard/sites?fy=${fy}&q=${encodeURIComponent(code)}`);
 }

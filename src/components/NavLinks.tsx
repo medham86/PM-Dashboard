@@ -10,6 +10,8 @@ export default function NavLinks({ showImport }: { showImport: boolean }) {
   const items: [string, string][] = [
     ["/dashboard", t("nav_home")],
     ["/dashboard/sites", t("nav_sites")],
+    ["/dashboard/history", t("nav_history")],
+    ["/dashboard/due", t("nav_due")],
     ...(showImport ? ([["/admin/import", t("nav_import")]] as [string, string][]) : []),
   ];
   return (

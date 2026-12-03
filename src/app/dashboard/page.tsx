@@ -2,7 +2,8 @@ import Link from "next/link";
 import { db } from "@/lib/db";
 import { getViewer, workOrderScope } from "@/lib/auth";
 import { getT } from "@/lib/i18n/server";
-import { NONE_COLOR, STATUS_COLOR, STATUS_KEYS, statusKey } from "@/lib/labels";
+import { NONE_COLOR, STATUS_COLOR, STATUS_KEYS, fmtDate, statusKey } from "@/lib/labels";
+import { loadDue, utcToday } from "@/lib/due";
 import { loadRows, pct, tally } from "@/lib/dashboard-data";
 import { HBar, Kpi, Legend, Donut, Panel, StackBar, VBars } from "@/components/charts";
 
@@ -93,6 +94,11 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     .sort((a, b) => b.reasons.length - a.reasons.length)
     .slice(0, 8);
 
+  // PM due by rule (looks at every fiscal year, because "last PM" can be in an earlier one)
+  const dueAll = await loadDue({ AND: [scope], ...(region ? { nfmRegion: region } : {}) }, utcToday());
+  const dueN = (st: string) => dueAll.filter((d) => d.state === st).length;
+  const dueTop = dueAll.filter((d) => d.state === "overdue" || d.state === "soon").slice(0, 6);
+
   const chip = (active: boolean) => `rounded-full px-3 py-1 text-sm font-semibold ${active ? "bg-white text-[#0a3f52]" : "bg-white/15 text-white hover:bg-white/25"}`;
 
   return (
@@ -179,6 +185,30 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           </div>
         </Panel>
       </div>
+
+      <Panel title={t("due_title")} action={<Link className="text-sm font-semibold text-acc" href="/dashboard/due">{t("view_all")}</Link>}>
+        <div className="mb-4 grid grid-cols-3 gap-3 text-center">
+          {([["h_state_overdue", "overdue", "var(--late)"], ["due_k_soon", "soon", "var(--plan)"], ["due_k_ok", "ok", "var(--ok)"]] as const).map(([k, st, c]) => (
+            <div key={st} className="rounded-xl bg-bg p-3"><b className="block text-2xl font-extrabold tabular-nums" style={{ color: c }}>{dueN(st)}</b><span className="text-xs text-mut">{t(k)}</span></div>
+          ))}
+        </div>
+        {dueTop.length === 0 ? (
+          <p className="py-2 text-center text-sm text-mut">{t("due_none_rows")}</p>
+        ) : (
+          <ul className="divide-y divide-line">
+            {dueTop.map((d) => (
+              <li key={d.code} className="flex flex-wrap items-center gap-3 py-2 text-sm">
+                <Link className="w-20 font-bold text-acc" href={`/dashboard/history?code=${encodeURIComponent(d.code)}`}>{d.code}</Link>
+                <span className="flex-1 text-mut">{d.region} · {[d.priority, d.cls].filter(Boolean).join(" ")}</span>
+                <span className="tabular-nums text-mut">{fmtDate(d.nextDue)}</span>
+                <span className="rounded-full px-2.5 py-0.5 text-xs font-semibold text-white" style={{ background: d.state === "overdue" ? "var(--late)" : "var(--plan)" }}>
+                  {d.state === "overdue" ? t("h_overdue_by", { n: -d.days }) : t("h_in_days", { n: d.days })}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Panel>
 
       <Panel title={t("sec_attention")} action={<Link className="text-sm font-semibold text-acc" href={`/dashboard/sites?fy=${fy}&status=REJECTED`}>{t("view_all")}</Link>}>
         {attention.length === 0 ? (

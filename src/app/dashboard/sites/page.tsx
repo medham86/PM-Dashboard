@@ -64,7 +64,7 @@ export default async function Sites({ searchParams }: { searchParams: Promise<Si
           <tbody>
             {rows.map((r) => (
               <tr key={r.id} className="border-t border-line hover:bg-bg/40">
-                <td className="px-3 py-2 font-bold text-acc">{r.siteCode}</td>
+                <td className="px-3 py-2 font-bold"><Link href={`/dashboard/history?code=${encodeURIComponent(r.siteCode)}`} className="text-acc hover:underline">{r.siteCode}</Link></td>
                 <td className="px-3 py-2">{r.nfmRegion}</td>
                 <td className="px-3 py-2">{r.subRegion}</td>
                 <td className="px-3 py-2">{r.site.priority ?? "—"}</td>

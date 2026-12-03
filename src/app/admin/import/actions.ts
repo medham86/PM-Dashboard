@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 import { getT } from "@/lib/i18n/server";
@@ -46,7 +47,31 @@ export async function importPm(_: ImportState, fd: FormData): Promise<ImportStat
   if (dryRun) return { status: "checked", message: t("imp_ok_check"), ...summary };
 
   for (let i = 0; i < rows.length; i += CHUNK) {
-    await db.$transaction(rows.slice(i, i + CHUNK).flatMap((r) => upserts(r, fy)));
+    const chunk = rows.slice(i, i + CHUNK);
+    const keys = chunk.map((r) => `PM:${r.code}:${fy}`);
+    const before = new Map(
+      (await db.workOrder.findMany({ where: { key: { in: keys } }, select: { key: true, finalStatus: true, packageStatus: true } })).map((w) => [w.key, w]),
+    );
+    await db.$transaction(chunk.flatMap((r) => upserts(r, fy)));
+
+    // record every status that changed, so a site's history survives weekly re-imports
+    try {
+      const ids = new Map((await db.workOrder.findMany({ where: { key: { in: keys } }, select: { id: true, key: true } })).map((w) => [w.key, w.id]));
+      const logs: Prisma.AuditLogCreateManyInput[] = [];
+      for (const r of chunk) {
+        const key = `PM:${r.code}:${fy}`;
+        const old = before.get(key);
+        for (const f of ["finalStatus", "packageStatus"] as const) {
+          const o = old?.[f] ?? null;
+          const n = r[f];
+          if (o !== n && (old || n !== null))
+            logs.push({ action: "IMPORT_CHANGE", siteCode: r.code, workOrderId: ids.get(key) ?? null, field: f, oldValue: o, newValue: n, userId: admin.id, userName: admin.name });
+        }
+      }
+      if (logs.length) await db.auditLog.createMany({ data: logs });
+    } catch (e) {
+      console.error("import audit log failed (data was imported):", e);
+    }
   }
   await db.importLog.create({ data: { fiscalYear: fy, fileName: file.name, rowsOk: rows.length, rowsError: errors.length, createdBy: admin.id } });
   revalidatePath("/dashboard", "layout");
