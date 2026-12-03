@@ -1,0 +1,157 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum WorkKind {
+  PM
+  EM
+}
+
+enum PackageStatus {
+  OK
+  NOK
+}
+
+enum FinalStatus {
+  ACCEPTED
+  REJECTED
+  PIPELINE_L1
+  PIPELINE_NFM
+}
+
+enum VisitMode {
+  SITE
+  OFFICE_AUDIT
+}
+
+
+
+model Site {
+  code         String      @id            // text: "3011" and "U0743" both exist
+  nfmRegion    String
+  subRegion    String
+  priority     String?
+  siteClass    String?                    // HC | LC | HUB
+  powerType    String?
+  hasGenerator Boolean     @default(false)
+  lat          Float?
+  lng          Float?
+  generators   Generator[]
+  workOrders   WorkOrder[]
+
+  @@index([nfmRegion, subRegion])
+}
+
+model Generator {
+  id         Int         @id @default(autoincrement())
+  siteCode   String
+  site       Site        @relation(fields: [siteCode], references: [code])
+  serial     String?
+  brand      String?
+  model      String?
+  kva        Int?
+  active     Boolean     @default(true)
+  workOrders WorkOrder[]
+
+  @@index([siteCode])
+}
+
+// One table for PM and EM.
+// `key` is the natural identity, because Postgres treats NULLs as distinct
+// and a composite unique with a nullable generatorId would not stop PM duplicates.
+//   PM: "PM:<siteCode>:<fiscalYear>"      e.g. PM:3011:FY26-27
+//   EM: "EM:<generatorId>:<yyyy-mm>"      e.g. EM:12:2026-11
+model WorkOrder {
+  id            Int            @id @default(autoincrement())
+  key           String         @unique
+  kind          WorkKind
+  fiscalYear    String
+  siteCode      String
+  site          Site           @relation(fields: [siteCode], references: [code])
+  generatorId   Int?
+  generator     Generator?     @relation(fields: [generatorId], references: [id])
+
+  // denormalised from Site: scope checks and GROUP BY need no join
+  nfmRegion     String
+  subRegion     String
+
+  prevPmDate    DateTime?      @db.Date   // "Last PM Date" of the previous FY
+  currentPmDate DateTime?      @db.Date   // "Last PM Date" of this FY (null = Not Done)
+  plannedMonth  DateTime?      @db.Date   // first day of the planned month
+  l1VisitDate   DateTime?      @db.Date
+  l1VisitMode   VisitMode?
+  vfVisitDate   DateTime?      @db.Date
+  vfVisitMode   VisitMode?
+  packageDate   DateTime?      @db.Date
+  packageWeek   Int?
+  packageStatus PackageStatus?
+  finalStatus   FinalStatus?
+
+  technicianId  String?                    // Clerk user id
+  raw           Json?                      // original Excel row, for audit
+  reading       EmReading?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@index([fiscalYear, kind, finalStatus])
+  @@index([nfmRegion, subRegion])
+  @@index([technicianId])
+  @@index([siteCode])
+}
+
+model EmReading {
+  workOrderId    Int       @id
+  workOrder      WorkOrder @relation(fields: [workOrderId], references: [id])
+  runningHours   Decimal?
+  fuelLevelPct   Int?
+  oilLevel       String?
+  batteryVoltage Decimal?
+  coolantOk      Boolean?
+  faultsFound    String?
+  checklist      Json?
+  photos         Json?
+}
+
+// Which region/sub-region a user (or client) may see. subRegion null = whole region.
+model UserScope {
+  id          Int     @id @default(autoincrement())
+  clerkUserId String
+  nfmRegion   String
+  subRegion   String?
+
+  @@unique([clerkUserId, nfmRegion, subRegion])
+  @@index([clerkUserId])
+}
+
+model ImportLog {
+  id         Int      @id @default(autoincrement())
+  fiscalYear String
+  fileName   String
+  rowsOk     Int
+  rowsError  Int
+  createdBy  String
+  createdAt  DateTime @default(now())
+}
+
+// Who changed what (status edits, manually added sites).
+model AuditLog {
+  id          Int      @id @default(autoincrement())
+  action      String                      // STATUS_CHANGE | SITE_CREATED
+  siteCode    String?
+  workOrderId Int?
+  field       String?
+  oldValue    String?
+  newValue    String?
+  userId      String
+  userName    String?
+  createdAt   DateTime @default(now())
+
+  @@index([siteCode])
+  @@index([createdAt])
+}

@@ -1,0 +1,71 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { db } from "@/lib/db";
+import { requireAdmin } from "@/lib/auth";
+import { getT } from "@/lib/i18n/server";
+import { parsePmWorkbook, type ParsedPmRow, type RowError } from "@/lib/import/pm-sheet";
+
+export interface ImportState {
+  status: "idle" | "checked" | "imported" | "error";
+  message?: string;
+  rows?: number;
+  sites?: number;
+  withoutStatus?: number;
+  errors?: RowError[];
+}
+
+const CHUNK = 100;
+
+export async function importPm(_: ImportState, fd: FormData): Promise<ImportState> {
+  const admin = await requireAdmin();
+  const { t } = await getT();
+  const file = fd.get("file");
+  const fy = String(fd.get("fy") ?? "").trim().toUpperCase();
+  const dryRun = fd.get("intent") !== "import";
+
+  if (!/^FY\d{2}-\d{2}$/.test(fy)) return { status: "error", message: t("imp_err_fy") };
+  if (!(file instanceof File) || file.size === 0) return { status: "error", message: t("imp_err_nofile") };
+  if (!file.name.toLowerCase().endsWith(".xlsx")) return { status: "error", message: t("imp_err_ext") };
+
+  let parsed;
+  try {
+    parsed = await parsePmWorkbook(Buffer.from(await file.arrayBuffer()), fy);
+  } catch {
+    return { status: "error", message: t("imp_err_read") };
+  }
+  const { rows, errors } = parsed;
+  if (!rows.length) return { status: "error", message: t("imp_err_norows"), errors };
+
+  const summary = {
+    rows: rows.length,
+    sites: new Set(rows.map((r) => r.code)).size,
+    withoutStatus: rows.filter((r) => !r.finalStatus).length,
+    errors,
+  };
+  if (dryRun) return { status: "checked", message: t("imp_ok_check"), ...summary };
+
+  for (let i = 0; i < rows.length; i += CHUNK) {
+    await db.$transaction(rows.slice(i, i + CHUNK).flatMap((r) => upserts(r, fy)));
+  }
+  await db.importLog.create({ data: { fiscalYear: fy, fileName: file.name, rowsOk: rows.length, rowsError: errors.length, createdBy: admin.id } });
+  revalidatePath("/dashboard", "layout");
+  return { status: "imported", message: t("imp_done", { n: rows.length }), ...summary };
+}
+
+function upserts(r: ParsedPmRow, fy: string) {
+  const site = { nfmRegion: r.nfmRegion, subRegion: r.subRegion, priority: r.priority, siteClass: r.siteClass, powerType: r.powerType, hasGenerator: r.hasGenerator };
+  const wo = {
+    nfmRegion: r.nfmRegion, subRegion: r.subRegion,
+    prevPmDate: r.prevPmDate, currentPmDate: r.currentPmDate, plannedMonth: r.plannedMonth,
+    l1VisitDate: r.l1VisitDate, l1VisitMode: r.l1VisitMode, vfVisitDate: r.vfVisitDate, vfVisitMode: r.vfVisitMode,
+    packageDate: r.packageDate, packageWeek: r.packageWeek, packageStatus: r.packageStatus, finalStatus: r.finalStatus,
+    raw: r.raw,
+  };
+  const key = `PM:${r.code}:${fy}`;
+  return [
+    db.site.upsert({ where: { code: r.code }, create: { code: r.code, ...site }, update: site }),
+    // technicianId is not in `wo`, so re-importing never wipes assignments
+    db.workOrder.upsert({ where: { key }, create: { key, kind: "PM", fiscalYear: fy, siteCode: r.code, ...wo }, update: wo }),
+  ];
+}
