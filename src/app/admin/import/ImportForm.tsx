@@ -13,7 +13,7 @@ export default function ImportForm() {
   // form action, which would clear the file between "check" and "import".
   const [file, setFile] = useState<File | null>(null);
   const [fy, setFy] = useState("FY26-27");
-  const field = "rounded-xl border border-line bg-card px-3 py-2 text-sm";
+  const field = "input";
 
   function run(intent: "check" | "import") {
     if (!file) return;
@@ -26,7 +26,7 @@ export default function ImportForm() {
 
   return (
     <div className="space-y-4">
-      <form onSubmit={(e) => e.preventDefault()} className="flex flex-wrap items-end gap-3 rounded-2xl border border-line bg-card p-4 shadow-sm">
+      <form onSubmit={(e) => e.preventDefault()} className="flex flex-wrap items-end gap-3 rounded-lg border border-line bg-card p-4 shadow-sm">
         <label className="text-sm">
           <span className="mb-1 block text-mut">{t("fy")}</span>
           <input value={fy} onChange={(e) => setFy(e.target.value)} className={`${field} w-32`} dir="ltr" required />
@@ -35,14 +35,14 @@ export default function ImportForm() {
           <span className="mb-1 block text-mut">{t("imp_file")}</span>
           <input type="file" accept=".xlsx" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className={`${field} w-full`} />
         </label>
-        <button type="button" onClick={() => run("check")} disabled={pending || !file} className="rounded-xl border border-acc px-4 py-2 text-sm font-semibold text-acc disabled:opacity-50">{t("imp_check")}</button>
-        <button type="button" onClick={() => run("import")} disabled={pending || !file} className="rounded-xl bg-acc px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{t("imp_import")}</button>
+        <button type="button" onClick={() => run("check")} disabled={pending || !file} className="btn btn-secondary disabled:opacity-50">{t("imp_check")}</button>
+        <button type="button" onClick={() => run("import")} disabled={pending || !file} className="btn btn-primary disabled:opacity-50">{t("imp_import")}</button>
       </form>
 
       {pending && <p className="text-sm text-mut">{t("imp_processing")}</p>}
 
       {s.message && !pending && (
-        <div className={`rounded-2xl border bg-card p-4 shadow-sm ${s.status === "error" ? "border-late" : "border-line"}`}>
+        <div className={`rounded-lg border bg-card p-4 shadow-sm ${s.status === "error" ? "border-late" : "border-line"}`}>
           <p className="font-semibold">{s.message}</p>
           {s.rows != null && (
             <p className="mt-1 text-sm text-mut">{t("imp_summary", { rows: s.rows, sites: s.sites ?? 0, nostatus: s.withoutStatus ?? 0, errors: s.errors?.length ?? 0 })}</p>

@@ -12,7 +12,7 @@ export default function LangToggle() {
       type="button"
       disabled={pending}
       onClick={() => start(async () => { await setLang(lang === "en" ? "ar" : "en"); })}
-      className="rounded-lg border border-line bg-card px-3 py-1.5 text-sm font-semibold text-acc hover:bg-bg disabled:opacity-50"
+      className="btn btn-secondary min-h-9 px-3 py-1.5 text-sm disabled:opacity-50"
     >
       {t("lang_switch")}
     </button>

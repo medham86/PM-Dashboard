@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import type { Prisma } from "@prisma/client";
-import { db } from "@/lib/db";
+import { db, withDbRetry } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 import { getT } from "@/lib/i18n/server";
 import { parsePmWorkbook, type ParsedPmRow, type RowError } from "@/lib/import/pm-sheet";
@@ -52,7 +52,7 @@ export async function importPm(_: ImportState, fd: FormData): Promise<ImportStat
     const before = new Map(
       (await db.workOrder.findMany({ where: { key: { in: keys } }, select: { key: true, finalStatus: true, packageStatus: true } })).map((w) => [w.key, w]),
     );
-    await db.$transaction(chunk.flatMap((r) => upserts(r, fy)));
+    await withDbRetry(() => db.$transaction(chunk.flatMap((r) => upserts(r, fy))));
 
     // record every status that changed, so a site's history survives weekly re-imports
     try {

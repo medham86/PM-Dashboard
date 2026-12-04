@@ -8,7 +8,7 @@ import { STATUS_KEYS, statusKey } from "@/lib/labels";
 
 interface Props { regions: string[]; subs: string[]; powers: string[]; defaultFy: string }
 const initial: NewSiteState = {};
-const input = "w-full rounded-xl border border-line bg-card px-3 py-2 text-sm";
+const input = "input";
 
 export default function NewSiteForm({ regions, subs, powers, defaultFy }: Props) {
   const t = useT();
@@ -25,7 +25,7 @@ export default function NewSiteForm({ regions, subs, powers, defaultFy }: Props)
   );
 
   return (
-    <form onSubmit={onSubmit} className="grid gap-4 rounded-2xl border border-line bg-card p-5 shadow-sm sm:grid-cols-2">
+    <form onSubmit={onSubmit} className="grid gap-4 rounded-lg border border-line bg-card p-5 shadow-sm sm:grid-cols-2">
       <Label k="f_code"><input name="code" className={input} dir="ltr" required autoFocus /></Label>
       <Label k="fy"><input name="fy" className={input} dir="ltr" defaultValue={defaultFy} required /></Label>
       <Label k="f_region"><input name="region" list="regions" className={input} /></Label>
@@ -46,10 +46,10 @@ export default function NewSiteForm({ regions, subs, powers, defaultFy }: Props)
       <datalist id="subs">{subs.map((r) => <option key={r} value={r} />)}</datalist>
       <datalist id="powers">{powers.map((r) => <option key={r} value={r} />)}</datalist>
 
-      {s.message && <p className="rounded-xl border border-late p-3 text-sm font-semibold text-late sm:col-span-2">{s.message}</p>}
+      {s.message && <p className="rounded-md border border-late p-3 text-sm font-semibold text-late sm:col-span-2">{s.message}</p>}
       <div className="flex gap-2 sm:col-span-2">
-        <button disabled={pending} className="rounded-xl bg-acc px-5 py-2 text-sm font-semibold text-white disabled:opacity-50">{t("btn_save")}</button>
-        <Link href="/dashboard/sites" className="rounded-xl border border-line px-5 py-2 text-sm font-semibold text-mut">{t("btn_cancel")}</Link>
+        <button disabled={pending} className="btn btn-primary disabled:opacity-50">{t("btn_save")}</button>
+        <Link href="/dashboard/sites" className="btn btn-ghost">{t("btn_cancel")}</Link>
       </div>
     </form>
   );

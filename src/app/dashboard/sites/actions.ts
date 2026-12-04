@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import type { FinalStatus, PackageStatus } from "@prisma/client";
-import { db } from "@/lib/db";
+import { db, withDbRetry } from "@/lib/db";
 import { canAccessRegion, canEdit, getViewerOrNull, workOrderScope } from "@/lib/auth";
 import { getT } from "@/lib/i18n/server";
 import { STATUS_COLOR } from "@/lib/labels";
@@ -28,15 +28,17 @@ export async function updateWorkOrder(id: number, field: "finalStatus" | "packag
   if (old === next) return { ok: true };
 
   try {
-    await db.$transaction([
-    db.workOrder.update({
-      where: { id },
-      data: field === "finalStatus" ? { finalStatus: next as FinalStatus | null } : { packageStatus: next as PackageStatus | null },
-    }),
-    db.auditLog.create({
-      data: { action: "STATUS_CHANGE", siteCode: wo.siteCode, workOrderId: id, field, oldValue: old, newValue: next, userId: v.id, userName: v.name },
-    }),
-  ]);
+    await withDbRetry(() =>
+      db.$transaction([
+        db.workOrder.update({
+          where: { id },
+          data: field === "finalStatus" ? { finalStatus: next as FinalStatus | null } : { packageStatus: next as PackageStatus | null },
+        }),
+        db.auditLog.create({
+          data: { action: "STATUS_CHANGE", siteCode: wo.siteCode, workOrderId: id, field, oldValue: old, newValue: next, userId: v.id, userName: v.name },
+        }),
+      ])
+    );
   } catch (e) {
     console.error("updateWorkOrder failed:", e);
     return { ok: false, message: t("save_failed") };
@@ -73,16 +75,18 @@ export async function createSite(_: NewSiteState, fd: FormData): Promise<NewSite
   const month = /^\d{4}-\d{2}$/.test(s("planned")) ? new Date(`${s("planned")}-01T00:00:00Z`) : null;
 
   try {
-    await db.$transaction([
-    db.site.upsert({
-      where: { code }, update: {},
-      create: { code, nfmRegion, subRegion, priority: s("priority") || null, siteClass: s("class") || null, powerType: power || null, hasGenerator: /generator/i.test(power) },
-    }),
-    db.workOrder.create({
-      data: { key, kind: "PM", fiscalYear: fy, siteCode: code, nfmRegion, subRegion, plannedMonth: month, finalStatus: status in STATUS_COLOR ? (status as FinalStatus) : null },
-    }),
-    db.auditLog.create({ data: { action: "SITE_CREATED", siteCode: code, newValue: fy, userId: v.id, userName: v.name } }),
-  ]);
+    await withDbRetry(() =>
+      db.$transaction([
+        db.site.upsert({
+          where: { code }, update: {},
+          create: { code, nfmRegion, subRegion, priority: s("priority") || null, siteClass: s("class") || null, powerType: power || null, hasGenerator: /generator/i.test(power) },
+        }),
+        db.workOrder.create({
+          data: { key, kind: "PM", fiscalYear: fy, siteCode: code, nfmRegion, subRegion, plannedMonth: month, finalStatus: status in STATUS_COLOR ? (status as FinalStatus) : null },
+        }),
+        db.auditLog.create({ data: { action: "SITE_CREATED", siteCode: code, newValue: fy, userId: v.id, userName: v.name } }),
+      ])
+    );
   } catch (e) {
     console.error("createSite failed:", e);
     return { message: t("save_failed") };

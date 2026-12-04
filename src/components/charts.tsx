@@ -2,9 +2,9 @@ import type { ReactNode } from "react";
 
 export function Panel({ title, action, children, className = "" }: { title: string; action?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={`rounded-2xl border border-line bg-card p-5 shadow-sm ${className}`}>
+    <section className={`rounded-lg border border-line bg-card p-5 shadow-sm ${className}`}>
       <div className="mb-4 flex items-center justify-between gap-3">
-        <h2 className="text-sm font-extrabold">{title}</h2>
+        <h2 className="text-sm font-bold">{title}</h2>
         {action}
       </div>
       {children}
@@ -14,13 +14,13 @@ export function Panel({ title, action, children, className = "" }: { title: stri
 
 export function Kpi({ label, value, sub, color, pct }: { label: string; value: ReactNode; sub?: string; color: string; pct?: number }) {
   return (
-    <div className="relative overflow-hidden rounded-2xl border border-line bg-card p-4 shadow-sm">
-      <div className="absolute inset-x-0 top-0 h-1" style={{ background: color }} />
+    <div className="relative overflow-hidden rounded-lg border border-line bg-card p-4 shadow-sm">
+      <div className="absolute inset-x-0 top-0 h-1 rounded-t-lg" style={{ background: color }} />
       <p className="text-xs font-semibold text-mut">{label}</p>
-      <p className="mt-1 text-3xl font-extrabold tabular-nums leading-tight">{value}</p>
+      <p className="mt-1 text-[28px] font-extrabold tabular-nums leading-tight">{value}</p>
       {pct != null && (
-        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-bg">
-          <div className="h-full rounded-full" style={{ width: `${Math.min(100, pct)}%`, background: color }} />
+        <div className="mt-2 h-1.5 overflow-hidden rounded-sm bg-bg">
+          <div className="h-full rounded-sm" style={{ width: `${Math.min(100, pct)}%`, background: color }} />
         </div>
       )}
       {sub && <p className="mt-1.5 text-xs text-mut">{sub}</p>}
@@ -64,7 +64,7 @@ export function Donut({ segs, center, sub }: { segs: Seg[]; center: ReactNode; s
 export function StackBar({ parts, className = "h-2.5" }: { parts: { value: number; color: string }[]; className?: string }) {
   const total = parts.reduce((a, p) => a + p.value, 0) || 1;
   return (
-    <span className={`flex overflow-hidden rounded-full bg-bg ${className}`}>
+    <span className={`flex overflow-hidden rounded-sm bg-bg ${className}`}>
       {parts.map((p, i) => <span key={i} style={{ width: `${(p.value / total) * 100}%`, background: p.color }} />)}
     </span>
   );
@@ -74,8 +74,8 @@ export function HBar({ label, value, max, color, right }: { label: string; value
   return (
     <div className="grid grid-cols-[minmax(90px,150px)_1fr_auto] items-center gap-3 text-sm">
       <span className="truncate">{label}</span>
-      <span className="h-2.5 overflow-hidden rounded-full bg-bg">
-        <span className="block h-full rounded-full" style={{ width: `${max ? (value / max) * 100 : 0}%`, background: color }} />
+      <span className="h-2.5 overflow-hidden rounded-sm bg-bg">
+        <span className="block h-full rounded-sm" style={{ width: `${max ? (value / max) * 100 : 0}%`, background: color }} />
       </span>
       <span className="text-end tabular-nums"><b>{value}</b>{right && <span className="ms-2 text-xs text-mut">{right}</span>}</span>
     </div>
@@ -94,8 +94,7 @@ export function VBars({ items, colors }: { items: { label: string; values: numbe
             {it.values.map((v, i) => (
               <div key={i} className="flex h-full w-full max-w-7 flex-col justify-end text-center">
                 <span className="text-[10px] tabular-nums text-mut">{v || ""}</span>
-                <div className="rounded-t-md" style={{ height: `${(v / max) * 85}%`, minHeight: v ? 3 : 0, background: colors[i] }} />
-              </div>
+                <div className="rounded-t-sm" style={{ height: `${(v / max) * 85}%`, minHeight: v ? 3 : 0, background: colors[i] }} />              </div>
             ))}
           </div>
           <span className="mt-1.5 truncate text-center text-[11px] text-mut">{it.label}</span>

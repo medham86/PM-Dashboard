@@ -12,13 +12,13 @@ export default async function AppShell({ children }: { children: React.ReactNode
       <header className="sticky top-0 z-20 border-b border-line bg-card/90 backdrop-blur">
         <div className="mx-auto flex max-w-[1240px] flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
           <div className="flex items-center gap-3">
-            <span className="grid size-9 place-items-center rounded-xl text-sm font-extrabold text-white" style={{ background: "linear-gradient(135deg,#0f6e8c,#0a3f52)" }}>PM</span>
+            <span className="grid size-9 place-items-center rounded-md text-sm font-extrabold text-white" style={{ background: "linear-gradient(135deg,#0f6e8c,#0a3f52)" }}>PM</span>
             <div className="leading-tight">
               <b className="block text-sm font-extrabold">{t("app_title")}</b>
               <span className="text-xs text-mut">{t("app_sub")}</span>
             </div>
           </div>
-          <NavLinks showImport={v.role === "admin"} />
+          <NavLinks isAdmin={v.role === "admin"} />
           <div className="ms-auto flex items-center gap-3">
             <span className="hidden text-end text-xs leading-tight sm:block">
               <b className="block">{v.name}</b>

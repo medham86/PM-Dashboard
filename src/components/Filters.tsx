@@ -5,7 +5,8 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useT } from "@/lib/i18n/client";
 import { STATUS_KEYS, statusKey } from "@/lib/labels";
 
-const field = "rounded-xl border border-line bg-card px-3 py-2 text-sm";
+const field = "input min-w-0";
+const fieldSelect = "select min-w-0";
 
 /** Search-as-you-type + instant filters. Everything lives in the URL so links are shareable. */
 export default function Filters({ regions }: { regions: string[] }) {
@@ -18,7 +19,15 @@ export default function Filters({ regions }: { regions: string[] }) {
 
   function push(changes: Record<string, string>) {
     const p = new URLSearchParams(sp.toString());
-    for (const [k, v] of Object.entries(changes)) (v ? p.set(k, v) : p.delete(k));
+    let changed = false;
+    for (const [k, v] of Object.entries(changes)) {
+      const cur = p.get(k) ?? "";
+      if ((v ?? "") === cur) continue;
+      changed = true;
+      if (v) p.set(k, v);
+      else p.delete(k);
+    }
+    if (!changed) return;
     p.delete("page");
     start(() => router.replace(`${pathname}?${p}`));
   }
@@ -36,11 +45,11 @@ export default function Filters({ regions }: { regions: string[] }) {
         type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("search_ph")}
         autoComplete="off" autoFocus className={`${field} min-w-52 flex-1`}
       />
-      <select className={field} value={sp.get("region") ?? ""} onChange={(e) => push({ region: e.target.value })}>
+      <select className={fieldSelect} value={sp.get("region") ?? ""} onChange={(e) => push({ region: e.target.value })}>
         <option value="">{t("all_regions")}</option>
         {regions.map((r) => <option key={r}>{r}</option>)}
       </select>
-      <select className={field} value={sp.get("status") ?? ""} onChange={(e) => push({ status: e.target.value })}>
+      <select className={fieldSelect} value={sp.get("status") ?? ""} onChange={(e) => push({ status: e.target.value })}>
         <option value="">{t("all_statuses")}</option>
         {STATUS_KEYS.map((k) => <option key={k} value={k}>{t(statusKey(k))}</option>)}
         <option value="NONE">{t("status_NONE")}</option>

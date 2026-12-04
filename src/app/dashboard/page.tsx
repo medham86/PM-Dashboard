@@ -20,7 +20,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
   if (!fy) {
     return (
-      <div className="rounded-2xl border border-dashed border-line bg-card p-8 text-center text-mut">
+      <div className="rounded-lg border border-dashed border-line bg-card p-8 text-center text-mut">
         {t("no_data")}{" "}
         {viewer.role === "admin"
           ? <Link className="font-semibold text-acc" href="/admin/import">{t("no_data_upload")}</Link>
@@ -99,11 +99,11 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const dueN = (st: string) => dueAll.filter((d) => d.state === st).length;
   const dueTop = dueAll.filter((d) => d.state === "overdue" || d.state === "soon").slice(0, 6);
 
-  const chip = (active: boolean) => `rounded-full px-3 py-1 text-sm font-semibold ${active ? "bg-white text-[#0a3f52]" : "bg-white/15 text-white hover:bg-white/25"}`;
+  const chip = (active: boolean) => `rounded-md px-3 py-1 text-sm font-semibold ${active ? "bg-white text-[#0a3f52]" : "bg-white/15 text-white hover:bg-white/25"}`;
 
   return (
     <div className="space-y-4">
-      <div className="rounded-2xl p-5 text-white shadow-sm" style={{ background: "linear-gradient(135deg,#0f6e8c,#0a3f52)" }}>
+      <div className="rounded-lg p-5 text-white shadow-sm" style={{ background: "linear-gradient(135deg,#0f6e8c,#0a3f52)" }}>
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h1 className="text-2xl font-extrabold">{t("app_title")}</h1>
@@ -189,7 +189,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       <Panel title={t("due_title")} action={<Link className="text-sm font-semibold text-acc" href="/dashboard/due">{t("view_all")}</Link>}>
         <div className="mb-4 grid grid-cols-3 gap-3 text-center">
           {([["h_state_overdue", "overdue", "var(--late)"], ["due_k_soon", "soon", "var(--plan)"], ["due_k_ok", "ok", "var(--ok)"]] as const).map(([k, st, c]) => (
-            <div key={st} className="rounded-xl bg-bg p-3"><b className="block text-2xl font-extrabold tabular-nums" style={{ color: c }}>{dueN(st)}</b><span className="text-xs text-mut">{t(k)}</span></div>
+            <div key={st} className="rounded-md bg-bg p-3"><b className="block text-2xl font-extrabold tabular-nums" style={{ color: c }}>{dueN(st)}</b><span className="text-xs text-mut">{t(k)}</span></div>
           ))}
         </div>
         {dueTop.length === 0 ? (
@@ -201,7 +201,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                 <Link className="w-20 font-bold text-acc" href={`/dashboard/history?code=${encodeURIComponent(d.code)}`}>{d.code}</Link>
                 <span className="flex-1 text-mut">{d.region} · {[d.priority, d.cls].filter(Boolean).join(" ")}</span>
                 <span className="tabular-nums text-mut">{fmtDate(d.nextDue)}</span>
-                <span className="rounded-full px-2.5 py-0.5 text-xs font-semibold text-white" style={{ background: d.state === "overdue" ? "var(--late)" : "var(--plan)" }}>
+                <span className="badge" style={{ background: d.state === "overdue" ? "var(--late)" : "var(--plan)" }}>
                   {d.state === "overdue" ? t("h_overdue_by", { n: -d.days }) : t("h_in_days", { n: d.days })}
                 </span>
               </li>
@@ -219,7 +219,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               <li key={r.code} className="flex flex-wrap items-center gap-3 py-2 text-sm">
                 <Link className="w-20 font-bold text-acc" href={`/dashboard/sites?fy=${fy}&q=${encodeURIComponent(r.code)}`}>{r.code}</Link>
                 <span className="flex-1 text-mut">{r.region} · {r.sub}</span>
-                {reasons.map((k) => <span key={k} className="rounded-full bg-late px-2.5 py-0.5 text-xs font-semibold text-white">{t(k)}</span>)}
+                {reasons.map((k) => <span key={k} className="badge bg-late">{t(k)}</span>)}
               </li>
             ))}
           </ul>

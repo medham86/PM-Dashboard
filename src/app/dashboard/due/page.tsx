@@ -35,7 +35,7 @@ export default async function Due({ searchParams }: { searchParams: Promise<{ re
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-extrabold">{t("due_title")}</h1>
-        {canEdit(viewer) && <a href={`/api/due-export?${qs()}`} className="rounded-xl border border-acc px-4 py-2 text-sm font-semibold text-acc">{t("btn_export")}</a>}
+        {canEdit(viewer) && <a href={`/api/due-export?${qs()}`} className="btn btn-secondary">{t("btn_export")}</a>}
       </div>
       <p className="text-sm text-mut">{t("due_help")}</p>
 
@@ -49,7 +49,7 @@ export default async function Due({ searchParams }: { searchParams: Promise<{ re
 
       <DueFilters regions={regions} />
 
-      <div className="overflow-x-auto rounded-2xl border border-line bg-card shadow-sm">
+      <div className="overflow-x-auto rounded-lg border border-line bg-card shadow-sm">
         <table className="w-full whitespace-nowrap text-sm">
           <thead className="bg-bg/60 text-mut">
             <tr>{[t("col_code"), t("col_region"), t("col_sub"), t("col_priority"), t("due_rule"), t("h_last_pm"), t("h_next_due"), t("due_state")].map((h) => <th key={h} className={th}>{h}</th>)}</tr>
@@ -65,7 +65,7 @@ export default async function Due({ searchParams }: { searchParams: Promise<{ re
                 <td className="px-3 py-2 tabular-nums">{fmtDate(r.lastDone)}</td>
                 <td className="px-3 py-2 tabular-nums">{fmtDate(r.nextDue)}{r.plannedLate && <span title={t("due_late_flag")} className="ms-1 text-plan">⚠</span>}</td>
                 <td className="px-3 py-2">
-                  <span className="rounded-full px-2.5 py-0.5 text-xs font-semibold text-white" style={{ background: STATE_COLOR[r.state] }}>
+                  <span className="badge" style={{ background: STATE_COLOR[r.state] }}>
                     {label[r.state]}{r.state === "overdue" ? ` · ${-r.days}` : r.state === "soon" ? ` · ${r.days}` : ""}
                   </span>
                 </td>

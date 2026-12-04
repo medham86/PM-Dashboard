@@ -15,22 +15,33 @@ export default async function Sites({ searchParams }: { searchParams: Promise<Si
   const { t } = await getT();
   const scope = await workOrderScope(viewer);
   const editor = canEdit(viewer);
-  const page = Math.max(1, Number(sp.page) || 1);
-
   const years = await db.workOrder.groupBy({ by: ["fiscalYear"], where: { kind: "PM", AND: [scope] }, orderBy: { fiscalYear: "desc" } });
   const fy = sp.fy ?? years[0]?.fiscalYear ?? "";
   const where = sitesWhere({ ...sp, fy }, scope);
 
   const [rows, total, regions] = await Promise.all([
-    db.workOrder.findMany({ where, orderBy: { siteCode: "asc" }, skip: (page - 1) * PAGE, take: PAGE, include: { site: true } }),
+    db.workOrder.findMany({ where, orderBy: { siteCode: "asc" }, skip: 0, take: PAGE, include: { site: true } }),
     db.workOrder.count({ where }),
     db.workOrder.groupBy({ by: ["nfmRegion"], where: { kind: "PM", fiscalYear: fy, AND: [scope] }, orderBy: { nfmRegion: "asc" } }),
   ]);
 
   const pages = Math.max(1, Math.ceil(total / PAGE));
+  const page = Math.min(Math.max(1, Number(sp.page) || 1), pages);
+  const rowsFinal =
+    page === 1
+      ? rows
+      : await db.workOrder.findMany({
+          where,
+          orderBy: { siteCode: "asc" },
+          skip: (page - 1) * PAGE,
+          take: PAGE,
+          include: { site: true },
+        });
   const qs = (extra: Record<string, string> = {}) =>
     new URLSearchParams({ fy, ...(sp.q && { q: sp.q }), ...(sp.region && { region: sp.region }), ...(sp.status && { status: sp.status }), ...extra }).toString();
-  const btn = "rounded-xl px-4 py-2 text-sm font-semibold";
+  const btnPrimary = "btn btn-primary";
+  const btnSecondary = "btn btn-secondary";
+  const btnGhost = "btn btn-ghost";
   const th = "px-3 py-2.5 text-start font-semibold";
 
   return (
@@ -40,21 +51,21 @@ export default async function Sites({ searchParams }: { searchParams: Promise<Si
           <h1 className="text-xl font-extrabold">{t("sites_title")}</h1>
           {years.map((y) => (
             <Link key={y.fiscalYear} href={`/dashboard/sites?fy=${y.fiscalYear}`}
-              className={`rounded-full px-3 py-1 text-sm font-semibold ${y.fiscalYear === fy ? "bg-acc text-white" : "border border-line bg-card text-acc"}`}>{y.fiscalYear}</Link>
+              className={`rounded-sm px-3 py-1 text-sm font-semibold ${y.fiscalYear === fy ? "bg-acc text-white" : "border border-line bg-card text-acc"}`}>{y.fiscalYear}</Link>
           ))}
         </div>
         {editor && (
           <div className="flex flex-wrap gap-2">
-            <Link href="/dashboard/sites/new" className={`${btn} bg-acc text-white`}>+ {t("btn_add_site")}</Link>
-            <a href={`/api/export?${qs()}`} className={`${btn} border border-acc text-acc`}>{t("btn_export")}</a>
-            <a href={`/api/template?fy=${fy}`} className={`${btn} border border-line bg-card text-mut`}>{t("btn_template")}</a>
+            <Link href="/dashboard/sites/new" className={btnPrimary}>+ {t("btn_add_site")}</Link>
+            <a href={`/api/export?${qs()}`} className={btnSecondary}>{t("btn_export")}</a>
+            <a href={`/api/template?fy=${fy}`} className={btnGhost}>{t("btn_template")}</a>
           </div>
         )}
       </div>
 
       <Filters regions={regions.map((r) => r.nfmRegion)} />
 
-      <div className="overflow-x-auto rounded-2xl border border-line bg-card shadow-sm">
+      <div className="overflow-x-auto rounded-lg border border-line bg-card shadow-sm">
         <table className="w-full whitespace-nowrap text-sm">
           <thead className="bg-bg/60 text-mut">
             <tr>
@@ -62,7 +73,7 @@ export default async function Sites({ searchParams }: { searchParams: Promise<Si
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => (
+            {rowsFinal.map((r) => (
               <tr key={r.id} className="border-t border-line hover:bg-bg/40">
                 <td className="px-3 py-2 font-bold"><Link href={`/dashboard/history?code=${encodeURIComponent(r.siteCode)}`} className="text-acc hover:underline">{r.siteCode}</Link></td>
                 <td className="px-3 py-2">{r.nfmRegion}</td>
@@ -75,7 +86,7 @@ export default async function Sites({ searchParams }: { searchParams: Promise<Si
                 <td className="px-3 py-2"><EditableCell id={r.id} field="finalStatus" value={r.finalStatus} canEdit={editor} /></td>
               </tr>
             ))}
-            {!rows.length && <tr><td colSpan={9} className="px-3 py-8 text-center text-mut">{t("no_results")}</td></tr>}
+            {!rowsFinal.length && <tr><td colSpan={9} className="px-3 py-8 text-center text-mut">{t("no_results")}</td></tr>}
           </tbody>
         </table>
       </div>
