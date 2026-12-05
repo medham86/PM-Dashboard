@@ -100,7 +100,8 @@ export default async function UsersPage({ searchParams }: Props) {
           </thead>
           <tbody>
             {users.map((u) => {
-              const role = ((u.publicMetadata as { role?: string } | undefined)?.role as "admin" | "supervisor" | "technician" | "user" | undefined) ?? "user";
+              const rawRole = (u.publicMetadata as { role?: string } | undefined)?.role;
+              const roleKey = rawRole === "admin" || rawRole === "nfm" || rawRole === "supervisor" || rawRole === "engineer" ? rawRole : "engineer";
               const email = u.emailAddresses?.[0]?.emailAddress ?? "—";
               const name = `${u.firstName ?? ""} ${u.lastName ?? ""}`.trim() || email;
               const disabled = u.banned === true;
@@ -108,8 +109,8 @@ export default async function UsersPage({ searchParams }: Props) {
                 <tr key={u.id} className="border-t border-line hover:bg-bg/40">
                   <td className="px-3 py-2 font-semibold">{name}</td>
                   <td className="px-3 py-2">{email}</td>
-                  <td className="px-3 py-2">{t(`role_${role}` as "role_admin")}</td>
-                  <td className="max-w-md whitespace-normal px-3 py-2 text-xs text-mut">{scopeSummary(role, u.id)}</td>
+                  <td className="px-3 py-2">{t(`role_${roleKey}` as "role_admin")}</td>
+                  <td className="max-w-md whitespace-normal px-3 py-2 text-xs text-mut">{scopeSummary(roleKey, u.id)}</td>
                   <td className="px-3 py-2">
                     <span className={`badge ${disabled ? "bg-late" : "bg-ok"}`}>
                       {disabled ? t("users_status_disabled") : t("users_status_active")}

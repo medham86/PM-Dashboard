@@ -9,7 +9,7 @@ import { getT } from "@/lib/i18n/server";
 
 export type ActionResult = { ok: true; message?: string; data?: Record<string, unknown> } | { ok: false; message: string };
 
-const ROLES = ["admin", "supervisor", "technician", "user"] as const;
+const ROLES = ["admin", "nfm", "supervisor", "engineer"] as const;
 type Role = (typeof ROLES)[number];
 
 async function requireAdminAction() {
@@ -78,7 +78,7 @@ export async function createUserAction(_prev: ActionResult, formData: FormData):
     if (r.subRegion) allowedByRegion.get(r.nfmRegion)!.add(r.subRegion);
   }
   const validScopes: { nfmRegion: string; subRegion: string | null }[] = [];
-  if (role !== "admin") {
+  if (role === "nfm" || role === "engineer") {
     for (const s of scopes) {
       if (!allowedByRegion.has(s.region)) continue;
       if (s.whole) {
@@ -132,7 +132,7 @@ export async function createUserAction(_prev: ActionResult, formData: FormData):
     return { ok: false, message: longMsg ? t("users_err_clerk", { msg: longMsg }) : t("save_failed") };
   }
 
-  if (role !== "admin" && validScopes.length > 0 && clerkUserId) {
+  if ((role === "nfm" || role === "engineer") && validScopes.length > 0 && clerkUserId) {
     try {
       await withDbRetry(async () => {
         await db.userScope.deleteMany({ where: { clerkUserId } });
@@ -142,10 +142,18 @@ export async function createUserAction(_prev: ActionResult, formData: FormData):
       });
     } catch (e) {
       console.error("createUser scopes save failed (Clerk user created):", e);
-      return { ok: false, message: t("save_failed") + " (Clerk user created, but region scopes failed to save. Edit the user to fix scopes.)" };
+      return { ok: false, message: t("save_failed") };
     }
-  } else if (role !== "admin" && validScopes.length === 0 && clerkUserId) {
-    // should not happen due to validation, but ensure clean
+  } else if ((role === "nfm" || role === "engineer") && clerkUserId) {
+    // validated above
+  } else if ((role === "admin" || role === "supervisor") && clerkUserId) {
+    try {
+      await withDbRetry(async () => {
+        await db.userScope.deleteMany({ where: { clerkUserId } });
+      });
+    } catch (e) {
+      console.error("createUser clear scopes failed:", e);
+    }
   }
 
   try {
@@ -212,7 +220,7 @@ export async function updateUserAction(_prev: ActionResult, formData: FormData):
     if (r.subRegion) allowedByRegion.get(r.nfmRegion)!.add(r.subRegion);
   }
   const validScopes: { nfmRegion: string; subRegion: string | null }[] = [];
-  if (role !== "admin") {
+  if (role === "nfm" || role === "engineer") {
     for (const s of scopes) {
       if (!allowedByRegion.has(s.region)) continue;
       if (s.whole) {
@@ -252,7 +260,7 @@ export async function updateUserAction(_prev: ActionResult, formData: FormData):
   try {
     await withDbRetry(async () => {
       await db.userScope.deleteMany({ where: { clerkUserId } });
-      if (role !== "admin" && validScopes.length > 0) {
+      if ((role === "nfm" || role === "engineer") && validScopes.length > 0) {
         await db.userScope.createMany({ data: validScopes.map((s) => ({ clerkUserId, nfmRegion: s.nfmRegion, subRegion: s.subRegion })) });
       }
     });

@@ -1,18 +1,33 @@
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { currentUser } from "@clerk/nextjs/server";
-import type { Prisma } from "@prisma/client";
 import { db } from "./db";
+import {
+  canAccessRegion as canAccessRegionForScopes,
+  canEditRecords as canEditRecordsLocal,
+  normalizeRole,
+  workOrderScope as workOrderScopeForScopes,
+} from "./permissions";
+import type { Prisma } from "@prisma/client";
 
-export type Role = "admin" | "supervisor" | "technician" | "user";
-export interface Viewer { id: string; role: Role; name: string }
+export type { Role, ScopeRow, Viewer } from "./permissions";
+export {
+  canEdit,
+  canEditRecords,
+  canExport,
+  canImport,
+  canManageUsers,
+  normalizeRole,
+  seesAllRegions,
+} from "./permissions";
+import type { Viewer } from "./permissions";
+import { seesAllRegions } from "./permissions";
 
-// Role lives in Clerk: Dashboard > Users > user > Public metadata: { "role": "supervisor" }
 export const getViewerOrNull = cache(async (): Promise<Viewer | null> => {
   const u = await currentUser();
   if (!u) return null;
-  const r = u.publicMetadata?.role;
-  const role: Role = r === "admin" || r === "supervisor" || r === "technician" ? r : "user";
+  const raw = u.publicMetadata?.role;
+  const role = normalizeRole(raw);
   return { id: u.id, role, name: u.fullName ?? u.primaryEmailAddress?.emailAddress ?? "" };
 });
 
@@ -28,30 +43,18 @@ export async function requireAdmin() {
   return v;
 }
 
-/** Admin and supervisor can edit statuses, add sites and export. */
-export const canEdit = (v: Viewer) => v.role === "admin" || v.role === "supervisor";
-
 export async function requireEditor() {
   const v = await getViewer();
-  if (!canEdit(v)) redirect("/dashboard");
+  if (!canEditRecordsLocal(v)) redirect("/dashboard");
   return v;
 }
 
-// Every query on work orders must include this. It is the real permission check.
 export async function workOrderScope(v: Viewer): Promise<Prisma.WorkOrderWhereInput> {
-  if (v.role === "admin") return {};
-  const scopes = await db.userScope.findMany({ where: { clerkUserId: v.id } });
-  const or: Prisma.WorkOrderWhereInput[] = scopes.map((s) => ({
-    nfmRegion: s.nfmRegion,
-    ...(s.subRegion ? { subRegion: s.subRegion } : {}),
-  }));
-  if (v.role === "technician") or.push({ technicianId: v.id });
-  return or.length ? { OR: or } : { id: -1 }; // no scope = sees nothing
+  const scopes = seesAllRegions(v) ? [] : await db.userScope.findMany({ where: { clerkUserId: v.id } });
+  return workOrderScopeForScopes(v, scopes);
 }
 
-/** Can this viewer write to this region / sub-region? (used when adding sites) */
 export async function canAccessRegion(v: Viewer, region: string, sub: string): Promise<boolean> {
-  if (v.role === "admin") return true;
-  const scopes = await db.userScope.findMany({ where: { clerkUserId: v.id } });
-  return scopes.some((s) => s.nfmRegion === region && (!s.subRegion || s.subRegion === sub));
+  const scopes = v.role === "nfm" ? await db.userScope.findMany({ where: { clerkUserId: v.id } }) : [];
+  return canAccessRegionForScopes(v, region, sub, scopes);
 }

@@ -45,12 +45,23 @@ export default function ImportForm() {
         <div className={`rounded-lg border bg-card p-4 shadow-sm ${s.status === "error" ? "border-late" : "border-line"}`}>
           <p className="font-semibold">{s.message}</p>
           {s.rows != null && (
-            <p className="mt-1 text-sm text-mut">{t("imp_summary", { rows: s.rows, sites: s.sites ?? 0, nostatus: s.withoutStatus ?? 0, errors: s.errors?.length ?? 0 })}</p>
+            <p className="mt-1 text-sm text-mut">{t("imp_summary", { rows: s.rows, sites: s.sites ?? 0, nostatus: s.withoutStatus ?? 0, errors: s.errors?.length ?? 0, warnings: s.warnings?.length ?? 0 })}</p>
+          )}
+          {!!s.warnings?.length && (
+            <div className="mt-3">
+              <p className="text-sm font-semibold text-plan">{t("imp_warnings", { n: s.warnings.length })}</p>
+              <ul className="mt-1 max-h-32 list-inside list-disc overflow-auto text-sm text-plan">
+                {s.warnings.slice(0, 50).map((w, i) => <li key={i}>{t("row_n", { row: w.row })}: {t(w.key, { code: w.code ?? "" })}</li>)}
+              </ul>
+            </div>
           )}
           {!!s.errors?.length && (
-            <ul className="mt-3 max-h-48 list-inside list-disc overflow-auto text-sm text-late">
-              {s.errors.slice(0, 50).map((e, i) => <li key={i}>{t("row_n", { row: e.row })}: {t(e.key, { code: e.code ?? "" })}</li>)}
-            </ul>
+            <div className="mt-3">
+              <p className="text-sm font-semibold text-late">{t("imp_errors", { n: s.errors.length })}</p>
+              <ul className="mt-1 max-h-48 list-inside list-disc overflow-auto text-sm text-late">
+                {s.errors.slice(0, 50).map((e, i) => <li key={i}>{t("row_n", { row: e.row })}: {t(e.key, { code: e.code ?? "" })}</li>)}
+              </ul>
+            </div>
           )}
         </div>
       )}

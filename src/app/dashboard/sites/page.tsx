@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
-import { canEdit, getViewer, workOrderScope } from "@/lib/auth";
+import { canEditRecords, getViewer, workOrderScope } from "@/lib/auth";
 import { getT } from "@/lib/i18n/server";
 import { fmtDate } from "@/lib/labels";
 import { sitesWhere, type SitesParams } from "@/lib/sites-query";
@@ -14,7 +14,7 @@ export default async function Sites({ searchParams }: { searchParams: Promise<Si
   const viewer = await getViewer();
   const { t } = await getT();
   const scope = await workOrderScope(viewer);
-  const editor = canEdit(viewer);
+  const editor = canEditRecords(viewer);
   const years = await db.workOrder.groupBy({ by: ["fiscalYear"], where: { kind: "PM", AND: [scope] }, orderBy: { fiscalYear: "desc" } });
   const fy = sp.fy ?? years[0]?.fiscalYear ?? "";
   const where = sitesWhere({ ...sp, fy }, scope);
@@ -54,13 +54,11 @@ export default async function Sites({ searchParams }: { searchParams: Promise<Si
               className={`rounded-sm px-3 py-1 text-sm font-semibold ${y.fiscalYear === fy ? "bg-acc text-white" : "border border-line bg-card text-acc"}`}>{y.fiscalYear}</Link>
           ))}
         </div>
-        {editor && (
-          <div className="flex flex-wrap gap-2">
-            <Link href="/dashboard/sites/new" className={btnPrimary}>+ {t("btn_add_site")}</Link>
-            <a href={`/api/export?${qs()}`} className={btnSecondary}>{t("btn_export")}</a>
-            <a href={`/api/template?fy=${fy}`} className={btnGhost}>{t("btn_template")}</a>
-          </div>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {editor && <Link href="/dashboard/sites/new" className={btnPrimary}>+ {t("btn_add_site")}</Link>}
+          <a href={`/api/export?${qs()}`} className={btnSecondary}>{t("btn_export")}</a>
+          {viewer.role === "admin" && <a href={`/api/template?fy=${fy}`} className={btnGhost}>{t("btn_template")}</a>}
+        </div>
       </div>
 
       <Filters regions={regions.map((r) => r.nfmRegion)} />
@@ -69,24 +67,32 @@ export default async function Sites({ searchParams }: { searchParams: Promise<Si
         <table className="w-full whitespace-nowrap text-sm">
           <thead className="bg-bg/60 text-mut">
             <tr>
-              {(["col_code", "col_region", "col_sub", "col_priority", "col_power", "col_planned", "col_l1", "col_pkg", "col_status"] as const).map((k) => <th key={k} className={th}>{t(k)}</th>)}
+              {(["col_code", "col_region", "col_sub", "col_priority", "col_power", "col_planned", "col_l1", "col_pmqi", "col_pkg", "col_status", "col_review"] as const).map((k) => <th key={k} className={th}>{t(k)}</th>)}
             </tr>
           </thead>
           <tbody>
-            {rowsFinal.map((r) => (
-              <tr key={r.id} className="border-t border-line hover:bg-bg/40">
-                <td className="px-3 py-2 font-bold"><Link href={`/dashboard/history?code=${encodeURIComponent(r.siteCode)}`} className="text-acc hover:underline">{r.siteCode}</Link></td>
-                <td className="px-3 py-2">{r.nfmRegion}</td>
-                <td className="px-3 py-2">{r.subRegion}</td>
-                <td className="px-3 py-2">{r.site.priority ?? "—"}</td>
-                <td className="px-3 py-2">{r.site.powerType ?? "—"}</td>
-                <td className="px-3 py-2 tabular-nums">{r.plannedMonth ? r.plannedMonth.toISOString().slice(0, 7) : "—"}</td>
-                <td className="px-3 py-2 tabular-nums">{r.l1VisitMode === "OFFICE_AUDIT" ? t("audit_office") : fmtDate(r.l1VisitDate)}</td>
-                <td className="px-3 py-2"><EditableCell id={r.id} field="packageStatus" value={r.packageStatus} canEdit={editor} /></td>
-                <td className="px-3 py-2"><EditableCell id={r.id} field="finalStatus" value={r.finalStatus} canEdit={editor} /></td>
-              </tr>
-            ))}
-            {!rowsFinal.length && <tr><td colSpan={9} className="px-3 py-8 text-center text-mut">{t("no_results")}</td></tr>}
+            {rowsFinal.map((r) => {
+              const hasNote = Boolean(r.pkgIssueDetails || r.nfmSnag);
+              return (
+                <tr key={r.id} className="border-t border-line hover:bg-bg/40">
+                  <td className="px-3 py-2 font-bold"><Link href={`/dashboard/history?code=${encodeURIComponent(r.siteCode)}`} className="text-acc hover:underline">{r.siteCode}</Link></td>
+                  <td className="px-3 py-2">{r.nfmRegion}</td>
+                  <td className="px-3 py-2">{r.subRegion}</td>
+                  <td className="px-3 py-2">{r.site.priority ?? "—"}</td>
+                  <td className="px-3 py-2">{r.site.powerType ?? "—"}</td>
+                  <td className="px-3 py-2 tabular-nums">{r.plannedMonth ? r.plannedMonth.toISOString().slice(0, 7) : "—"}</td>
+                  <td className="px-3 py-2 tabular-nums">{r.l1VisitMode === "OFFICE_AUDIT" ? t("audit_office") : fmtDate(r.l1VisitDate)}</td>
+                  <td className="px-3 py-2 tabular-nums">{r.pmQi != null ? `${r.pmQi}%` : "—"}</td>
+                  <td className="px-3 py-2"><EditableCell id={r.id} field="packageStatus" value={r.packageStatus} canEdit={editor} /></td>
+                  <td className="px-3 py-2"><EditableCell id={r.id} field="finalStatus" value={r.finalStatus} canEdit={editor} /></td>
+                  <td className="px-3 py-2">
+                    <Link href={`/dashboard/sites/${r.id}`} className="text-acc hover:underline">{t("col_review")}</Link>
+                    {hasNote && <span className="ms-1 text-xs text-plan" title="Notes">●</span>}
+                  </td>
+                </tr>
+              );
+            })}
+            {!rowsFinal.length && <tr><td colSpan={11} className="px-3 py-8 text-center text-mut">{t("no_results")}</td></tr>}
           </tbody>
         </table>
       </div>

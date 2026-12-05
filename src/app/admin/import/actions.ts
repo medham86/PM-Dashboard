@@ -5,7 +5,8 @@ import type { Prisma } from "@prisma/client";
 import { db, withDbRetry } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 import { getT } from "@/lib/i18n/server";
-import { parsePmWorkbook, type ParsedPmRow, type RowError } from "@/lib/import/pm-sheet";
+import { parsePmWorkbook, type RowError, type RowWarning } from "@/lib/import/pm-sheet";
+import { upserts } from "@/lib/import/upsert";
 
 export interface ImportState {
   status: "idle" | "checked" | "imported" | "error";
@@ -14,6 +15,7 @@ export interface ImportState {
   sites?: number;
   withoutStatus?: number;
   errors?: RowError[];
+  warnings?: RowWarning[];
 }
 
 const CHUNK = 100;
@@ -35,14 +37,15 @@ export async function importPm(_: ImportState, fd: FormData): Promise<ImportStat
   } catch {
     return { status: "error", message: t("imp_err_read") };
   }
-  const { rows, errors } = parsed;
-  if (!rows.length) return { status: "error", message: t("imp_err_norows"), errors };
+  const { rows, errors, warnings, present } = parsed;
+  if (!rows.length) return { status: "error", message: t("imp_err_norows"), errors, warnings };
 
   const summary = {
     rows: rows.length,
     sites: new Set(rows.map((r) => r.code)).size,
     withoutStatus: rows.filter((r) => !r.finalStatus).length,
     errors,
+    warnings,
   };
   if (dryRun) return { status: "checked", message: t("imp_ok_check"), ...summary };
 
@@ -52,9 +55,8 @@ export async function importPm(_: ImportState, fd: FormData): Promise<ImportStat
     const before = new Map(
       (await db.workOrder.findMany({ where: { key: { in: keys } }, select: { key: true, finalStatus: true, packageStatus: true } })).map((w) => [w.key, w]),
     );
-    await withDbRetry(() => db.$transaction(chunk.flatMap((r) => upserts(r, fy))));
+    await withDbRetry(() => db.$transaction(chunk.flatMap((r) => upserts(r, fy, present))));
 
-    // record every status that changed, so a site's history survives weekly re-imports
     try {
       const ids = new Map((await db.workOrder.findMany({ where: { key: { in: keys } }, select: { id: true, key: true } })).map((w) => [w.key, w.id]));
       const logs: Prisma.AuditLogCreateManyInput[] = [];
@@ -78,19 +80,3 @@ export async function importPm(_: ImportState, fd: FormData): Promise<ImportStat
   return { status: "imported", message: t("imp_done", { n: rows.length }), ...summary };
 }
 
-function upserts(r: ParsedPmRow, fy: string) {
-  const site = { nfmRegion: r.nfmRegion, subRegion: r.subRegion, priority: r.priority, siteClass: r.siteClass, powerType: r.powerType, hasGenerator: r.hasGenerator };
-  const wo = {
-    nfmRegion: r.nfmRegion, subRegion: r.subRegion,
-    prevPmDate: r.prevPmDate, currentPmDate: r.currentPmDate, plannedMonth: r.plannedMonth,
-    l1VisitDate: r.l1VisitDate, l1VisitMode: r.l1VisitMode, vfVisitDate: r.vfVisitDate, vfVisitMode: r.vfVisitMode,
-    packageDate: r.packageDate, packageWeek: r.packageWeek, packageStatus: r.packageStatus, finalStatus: r.finalStatus,
-    raw: r.raw,
-  };
-  const key = `PM:${r.code}:${fy}`;
-  return [
-    db.site.upsert({ where: { code: r.code }, create: { code: r.code, ...site }, update: site }),
-    // technicianId is not in `wo`, so re-importing never wipes assignments
-    db.workOrder.upsert({ where: { key }, create: { key, kind: "PM", fiscalYear: fy, siteCode: r.code, ...wo }, update: wo }),
-  ];
-}

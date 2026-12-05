@@ -64,7 +64,7 @@ export default function RegionPicker({ regions, initial, role, disabled, onChang
     emit(next);
   }
 
-  if (role === "admin") {
+  if (role === "admin" || role === "supervisor") {
     return <p className="text-sm text-mut">{t("users_regions_admin_note")}</p>;
   }
 

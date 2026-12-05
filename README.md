@@ -5,16 +5,17 @@
 2. Create a Neon database and a Clerk application. Copy `.env.example` to `.env.local` and fill it in.
 3. In Clerk, disable public sign-ups (users are invited by the admin).
 4. In Clerk, give yourself the admin role: Users > your user > Public metadata:
-   `{ "role": "admin" }`   (other values: `"supervisor"`, `"technician"`, or nothing for a normal user)
+   `{ "role": "admin" }`   (other values: `"nfm"`, `"supervisor"`, `"engineer"`; missing/legacy values become `"engineer"`)
 5. Create the tables and the first migration (commit the `prisma/migrations` folder):
    `npx prisma migrate dev --name init`
 6. Optional sample data: `npm run db:seed`
 7. `npm run dev`, then open http://localhost:3000
 
 ## Give a user access
-Admins see everything. Others see only what is in `UserScope` (region or region + sub-region);
-technicians also see work orders where `technicianId` is their Clerk id.
-Until there is an admin screen for this, add rows in `npx prisma studio`.
+Admins and supervisors see every region. NFMs and engineers see only their `UserScope`
+(whole region or selected sub-regions); engineers also see work orders where `technicianId`
+is their Clerk id. NFMs can edit/add sites inside scope. Supervisors are read-only everywhere.
+Engineers are read-only inside scope. Manage users and scopes at `/admin/users`.
 
 ## Deploy to Vercel
 - Import the repo, add the same env vars from `.env.example`.
@@ -24,26 +25,32 @@ Until there is an admin screen for this, add rows in `npx prisma studio`.
 ## Structure
 - `prisma/schema.prisma`    Site, Generator, WorkOrder (PM and EM), EmReading, UserScope, ImportLog
 - `src/lib/import/`         Excel parsing: header matching by name, dirty-cell normalisers
-- `src/lib/auth.ts`         roles (Clerk metadata) and `workOrderScope()`, the server-side permission filter
+- `src/lib/permissions.ts`  role normalisation, capabilities, `workOrderScope()`, region access
+- `src/lib/auth.ts`         Clerk-backed viewer/auth wrappers; re-exports the role helpers
 - `src/app/admin/import/`   check-then-import flow (server action)
 - `src/app/dashboard/`      KPIs by status/region, paginated sites table
 
 ## Next steps
-EM: generators table UI, monthly Vercel Cron that creates EM work orders, technician mobile form.
-Also: admin screen for scopes and technician assignment, Recharts charts, Excel export.
-
+EM: generators table UI, monthly Vercel Cron that creates EM work orders, engineer mobile form.
+Also: Recharts charts and technician assignment screens.
 
 ## Roles
-| Role | Dashboard / sites | Edit status, add site, export, template | Import Excel |
-|---|---|---|---|
-| admin | everything | yes | yes |
-| supervisor | only their `UserScope` regions | yes (inside their regions) | no |
-| technician | their scope + assigned work orders | no | no |
-| user | their `UserScope` regions | no | no |
+| Role | Dashboard / sites | Edit / add site | Export | Import / template | Users |
+|---|---|---|---|---|---|
+| admin | everything | yes | yes | yes | yes |
+| nfm | scoped regions | yes (inside scope) | yes | no | no |
+| supervisor | everything, read-only | no | yes | no | no |
+| engineer | scope + assigned work orders, read-only | no | yes | no | no |
+
+## Checks
+- Role/permission checks: `npx tsx scripts/check-roles.ts`
+- Import tests (opt in, uses temporary `ZZTEST...` rows): `$env:ALLOW_TEST_DB="1"; npx tsx scripts/test-import.ts`
+- Role migration (dry run; add `--apply` only after review): `npx tsx scripts/migrate-roles.ts`
 
 ## Language
 English by default; the header button switches to Arabic (RTL) and is remembered in a cookie.
 Text lives in `src/lib/i18n/dict.ts`.
 
 ## After pulling this update
-Adds the `AuditLog` table, so run: `npx prisma migrate dev --name audit_log`
+Schema includes `AuditLog` and the NFM review fields (`pmQi`, `nfmAuditor`, `pkgIssueDetails`, `nfmSnag`).
+Apply it with `npx prisma migrate dev` (or `npx prisma db push` if this project is not using migrations yet).

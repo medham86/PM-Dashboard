@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { canEdit, getViewerOrNull, workOrderScope } from "@/lib/auth";
+import { getViewerOrNull, workOrderScope } from "@/lib/auth";
 import { sitesWhere } from "@/lib/sites-query";
 import { buildPmWorkbook, xlsxHeaders } from "@/lib/excel";
 
@@ -9,7 +9,6 @@ export const maxDuration = 60;
 export async function GET(req: Request) {
   const v = await getViewerOrNull();
   if (!v) return new Response("Unauthorized", { status: 401 });
-  if (!canEdit(v)) return new Response("Forbidden", { status: 403 });
 
   const sp = Object.fromEntries(new URL(req.url).searchParams) as Record<string, string>;
   if (!/^FY\d{2}-\d{2}$/.test(sp.fy ?? "")) return new Response("Bad fiscal year", { status: 400 });

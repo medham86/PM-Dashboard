@@ -28,7 +28,8 @@ export async function buildPmWorkbook(rows: ExportRow[], fy: string, template: b
     ["Site", 12], ["NFM Region", 16], ["Sub Region", 16], ["Priority", 10], ["HUB\\HC\\LC", 12], ["Power", 24],
     [`Last PM Date ${prevFy(fy)}`, 20], [`Last PM Date ${fy}`, 20], ["L1 Planned Date", 18],
     ["L1 Visited Date", 17], ["VF Visited Date", 17], ["Package Date", 15], ["Package Week", 14],
-    ["Package Status", 15], ["Final Status", 16],
+    ["Package Status", 15], ["Final Status", 16], ["PM-QI %", 12], ["NFM Auditor", 18],
+    ["PKG Issue Details", 30], ["NFM Snag", 30],
   ] as const;
   ws.columns = cols.map(([header, width]) => ({ header, width }));
 
@@ -47,9 +48,12 @@ export async function buildPmWorkbook(rows: ExportRow[], fy: string, template: b
       visit(r.l1VisitDate, r.l1VisitMode), visit(r.vfVisitDate, r.vfVisitMode),
       r.packageDate, r.packageWeek ? `W ${r.packageWeek}` : null,
       r.packageStatus, r.finalStatus ? FINAL_TEXT[r.finalStatus] : null,
+      r.pmQi, r.nfmAuditor, r.pkgIssueDetails, r.nfmSnag,
     ]);
   }
   for (const c of [7, 8, 10, 11, 12]) ws.getColumn(c).numFmt = "d/mmm/yy";
+  ws.getColumn(16).numFmt = "0.##";
+  for (const c of [17, 18, 19]) ws.getColumn(c).alignment = { wrapText: true, vertical: "top" };
   ws.getColumn(1).numFmt = "@"; // keep codes like 3011 / U0743 as text
 
   // dropdowns so users can't type invalid statuses
@@ -63,12 +67,13 @@ export async function buildPmWorkbook(rows: ExportRow[], fy: string, template: b
     const help = wb.addWorksheet("Instructions");
     help.columns = [{ width: 110 }];
     [
-      "How to use this template / طريقة الاستخدام",
-      "1) Fill one row per site in the 'PM' sheet. Keep the header row unchanged. / املأ صفاً لكل موقع في ورقة PM وابقِ صف العناوين كما هو.",
-      "2) Required: Site, NFM Region, Sub Region. Everything else can stay empty. / المطلوب: Site و NFM Region و Sub Region فقط.",
-      "3) Dates: 12/Oct/26 (or a real Excel date). Planned month: October/26. Remote check: write Office Audit. / التواريخ: 12/Oct/26، والشهر المخطط: October/26.",
-      "4) Package Week: W 27.  Package Status: OK or NOK.  Final Status: Accepted, Rejected, Pipeline L1 or Pipeline NFM. / اختر من القوائم المنسدلة.",
-      `5) Upload the file in Import Excel and choose fiscal year ${fy}. Re-uploading updates existing sites. / ارفع الملف من صفحة الاستيراد واختر السنة المالية ${fy}.`,
+      "How to use this template.",
+      "1) Fill one row per site in the 'PM' sheet. Keep the header row unchanged.",
+      "2) Required: Site, NFM Region, Sub Region. Others may be empty.",
+      "3) Dates: 12/Oct/26 or Excel date. Planned month: October/26. Remote: Office Audit.",
+      "4) Package Week: W 27. Package Status OK/NOK. Final Status: Accepted, Rejected, Pipeline L1, Pipeline NFM.",
+      "5) PM-QI %: 0–100 (e.g. 75). NFM Auditor: text. PKG Issue Details and NFM Snag: multi-line (wrapped). Blank NFM review cells in an import do not erase existing DB values.",
+      `6) Import in Import Excel for fiscal year ${fy}. Re-upload updates existing sites.`,
     ].forEach((line, i) => {
       const row = help.addRow([line]);
       row.alignment = { wrapText: true, vertical: "top" };

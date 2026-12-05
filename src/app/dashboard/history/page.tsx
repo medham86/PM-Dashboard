@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { Fragment } from "react";
 import type { FinalStatus } from "@prisma/client";
 import { db } from "@/lib/db";
-import { canEdit, getViewer, workOrderScope } from "@/lib/auth";
+import { canEditRecords, getViewer, workOrderScope } from "@/lib/auth";
+
 import { getT } from "@/lib/i18n/server";
 import { NONE_COLOR, STATUS_COLOR, fmtDate, statusKey } from "@/lib/labels";
 import { diffDays, intervalFor, suggest } from "@/lib/pm-rules";
@@ -16,7 +18,7 @@ export default async function History({ searchParams }: { searchParams: Promise<
   const code = (await searchParams).code?.trim() ?? "";
   const viewer = await getViewer();
   const { t, lang } = await getT();
-  const editor = canEdit(viewer);
+  const editor = canEditRecords(viewer);
 
   const header = (
     <div className="space-y-3">
@@ -149,22 +151,42 @@ export default async function History({ searchParams }: { searchParams: Promise<
           <div className="overflow-x-auto">
             <table className="w-full whitespace-nowrap text-sm">
               <thead className="text-mut">
-                <tr>{(["fy", "col_planned", "c_prev", "c_current", "col_l1", "c_vf", "c_pkgdate", "col_pkg", "col_status"] as const).map((k) => <th key={k} className={th}>{t(k)}</th>)}</tr>
+                <tr>{(["fy", "col_planned", "c_prev", "c_current", "col_l1", "c_vf", "c_pkgdate", "col_pkg", "col_status", "hist_qi"] as const).map((k) => <th key={k} className={th}>{t(k)}</th>)}</tr>
               </thead>
               <tbody>
-                {[...wos].reverse().map((w) => (
-                  <tr key={w.id} className="border-t border-line">
-                    <td className="px-3 py-2 font-bold">{w.fiscalYear}</td>
-                    <td className="px-3 py-2 tabular-nums">{w.plannedMonth ? w.plannedMonth.toISOString().slice(0, 7) : "—"}</td>
-                    <td className="px-3 py-2 tabular-nums">{fmtDate(w.prevPmDate)}</td>
-                    <td className="px-3 py-2 tabular-nums">{fmtDate(w.currentPmDate)}</td>
-                    <td className="px-3 py-2 tabular-nums">{w.l1VisitMode === "OFFICE_AUDIT" ? t("audit_office") : fmtDate(w.l1VisitDate)}</td>
-                    <td className="px-3 py-2 tabular-nums">{w.vfVisitMode === "OFFICE_AUDIT" ? t("audit_office") : fmtDate(w.vfVisitDate)}</td>
-                    <td className="px-3 py-2 tabular-nums">{fmtDate(w.packageDate)}{w.packageWeek ? ` (W${w.packageWeek})` : ""}</td>
-                    <td className="px-3 py-2">{w.packageStatus ?? "—"}</td>
-                    <td className="px-3 py-2"><Pill s={w.finalStatus} /></td>
-                  </tr>
-                ))}
+                {[...wos].reverse().map((w) => {
+                  const hasExtra = Boolean(w.nfmAuditor || w.pkgIssueDetails || w.nfmSnag);
+                  return (
+                    <Fragment key={w.id}>
+                      <tr className="border-t border-line">
+                        <td className="px-3 py-2 font-bold">{w.fiscalYear}</td>
+                        <td className="px-3 py-2 tabular-nums">{w.plannedMonth ? w.plannedMonth.toISOString().slice(0, 7) : "—"}</td>
+                        <td className="px-3 py-2 tabular-nums">{fmtDate(w.prevPmDate)}</td>
+                        <td className="px-3 py-2 tabular-nums">{fmtDate(w.currentPmDate)}</td>
+                        <td className="px-3 py-2 tabular-nums">{w.l1VisitMode === "OFFICE_AUDIT" ? t("audit_office") : fmtDate(w.l1VisitDate)}</td>
+                        <td className="px-3 py-2 tabular-nums">{w.vfVisitMode === "OFFICE_AUDIT" ? t("audit_office") : fmtDate(w.vfVisitDate)}</td>
+                        <td className="px-3 py-2 tabular-nums">{fmtDate(w.packageDate)}{w.packageWeek ? ` (W${w.packageWeek})` : ""}</td>
+                        <td className="px-3 py-2">{w.packageStatus ?? "—"}</td>
+                        <td className="px-3 py-2"><Pill s={w.finalStatus} /></td>
+                        <td className="px-3 py-2 tabular-nums">{w.pmQi != null ? `${w.pmQi}%` : "—"}</td>
+                      </tr>
+                      {hasExtra && (
+                        <tr className="border-t border-line bg-bg/30">
+                          <td colSpan={10} className="px-3 py-2 text-xs">
+                            <details>
+                              <summary className="cursor-pointer font-semibold text-acc">{t("hist_notes")}</summary>
+                              <div className="mt-2 space-y-1">
+                                <p><span className="text-mut">{t("hist_auditor")}:</span> {w.nfmAuditor || "—"}</p>
+                                {w.pkgIssueDetails && <div><span className="text-mut">{t("hist_issue")}:</span><pre className="mt-1 whitespace-pre-wrap">{w.pkgIssueDetails}</pre></div>}
+                                {w.nfmSnag && <div><span className="text-mut">{t("hist_snag")}:</span><pre className="mt-1 whitespace-pre-wrap">{w.nfmSnag}</pre></div>}
+                              </div>
+                            </details>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </div>

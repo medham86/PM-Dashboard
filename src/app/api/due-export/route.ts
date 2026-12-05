@@ -1,5 +1,5 @@
 import ExcelJS from "exceljs";
-import { canEdit, getViewerOrNull, workOrderScope } from "@/lib/auth";
+import { getViewerOrNull, workOrderScope } from "@/lib/auth";
 import { loadDue, utcToday } from "@/lib/due";
 import { DUE_FILTERS, filterDue, type DueFilter } from "@/lib/due-calc";
 import { xlsxHeaders } from "@/lib/excel";
@@ -10,7 +10,6 @@ export const maxDuration = 60;
 export async function GET(req: Request) {
   const v = await getViewerOrNull();
   if (!v) return new Response("Unauthorized", { status: 401 });
-  if (!canEdit(v)) return new Response("Forbidden", { status: 403 });
 
   const sp = new URL(req.url).searchParams;
   const state = (DUE_FILTERS.includes(sp.get("state") as DueFilter) ? sp.get("state") : "attention") as DueFilter;

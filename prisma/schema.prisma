@@ -88,6 +88,11 @@ model WorkOrder {
   packageStatus PackageStatus?
   finalStatus   FinalStatus?
 
+  pmQi          Float?
+  nfmAuditor    String?
+  pkgIssueDetails String?      @db.Text
+  nfmSnag       String?        @db.Text
+
   technicianId  String?                    // Clerk user id
   raw           Json?                      // original Excel row, for audit
   reading       EmReading?

@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { clerkClient } from "@clerk/nextjs/server";
-import { requireAdmin } from "@/lib/auth";
+import { normalizeRole, requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { getT } from "@/lib/i18n/server";
 import EditUserForm from "./EditUserForm";
@@ -19,7 +19,7 @@ export default async function EditUserPage({ params }: Props) {
     notFound();
   }
 
-  const role = ((user.publicMetadata as { role?: string } | undefined)?.role as "admin" | "supervisor" | "technician" | "user" | undefined) ?? "user";
+  const role = normalizeRole((user.publicMetadata as { role?: string } | undefined)?.role);
   const scopes = await db.userScope.findMany({ where: { clerkUserId: id }, orderBy: [{ nfmRegion: "asc" }, { subRegion: "asc" }] });
   const rows = await db.workOrder.groupBy({ by: ["nfmRegion", "subRegion"], orderBy: [{ nfmRegion: "asc" }, { subRegion: "asc" }] });
   const byRegion = new Map<string, string[]>();

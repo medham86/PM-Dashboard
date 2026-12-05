@@ -91,10 +91,10 @@ export default function EditUserForm({
         <label className="block text-sm">
           <span className="mb-1 block text-mut">{t("users_f_role")}</span>
           <select className={input} value={role} onChange={(e) => setRole(e.target.value)}>
-            <option value="admin">Admin</option>
-            <option value="supervisor">Supervisor</option>
-            <option value="technician">Technician</option>
-            <option value="user">User</option>
+            <option value="admin">{t("role_admin")}</option>
+            <option value="nfm">{t("role_nfm")}</option>
+            <option value="supervisor">{t("role_supervisor")}</option>
+            <option value="engineer">{t("role_engineer")}</option>
           </select>
         </label>
         <div className="sm:col-span-2">
