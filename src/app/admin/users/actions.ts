@@ -6,6 +6,15 @@ import { clerkClient } from "@clerk/nextjs/server";
 import { db, withDbRetry } from "@/lib/db";
 import { getViewerOrNull } from "@/lib/auth";
 import { getT } from "@/lib/i18n/server";
+import { displayNameOf } from "@/lib/auditors";
+import {
+  upsertNfmAuditorFromClerk,
+  setNfmAuditorInactiveByClerkId,
+  setNfmAuditorDeletedByClerkId,
+  renameNfmAuditorByClerkId,
+  updateRecordsByExactTokenReplace,
+  syncAllNfmFromClerk,
+} from "@/lib/auditors-sync";
 
 export type ActionResult = { ok: true; message?: string; data?: Record<string, unknown> } | { ok: false; message: string };
 
@@ -156,6 +165,17 @@ export async function createUserAction(_prev: ActionResult, formData: FormData):
     }
   }
 
+  // Auditor sync for NFM role
+  let auditorSyncFailed = false;
+  if (clerkUserId && role === "nfm") {
+    try {
+      await upsertNfmAuditorFromClerk(clerkUserId, firstName, lastName, email);
+    } catch (e) {
+      console.error("auditor sync failed after user create:", e);
+      auditorSyncFailed = true;
+    }
+  }
+
   try {
     await db.auditLog.create({
       data: {
@@ -170,6 +190,9 @@ export async function createUserAction(_prev: ActionResult, formData: FormData):
   }
 
   revalidatePath("/admin/users");
+  if (auditorSyncFailed) {
+    return { ok: true, message: `${t("users_created", { pw: password })} ${t("aud_sync_warn")}` };
+  }
   return { ok: true, message: t("users_created", { pw: password }) };
 }
 
@@ -257,6 +280,41 @@ export async function updateUserAction(_prev: ActionResult, formData: FormData):
     return { ok: false, message: longMsg ? t("users_err_clerk", { msg: longMsg }) : t("save_failed") };
   }
 
+  // Auditor sync
+  let auditorSyncFailed = false;
+  try {
+    if (role === "nfm" && oldRole !== "nfm") {
+      await upsertNfmAuditorFromClerk(clerkUserId, firstName, lastName, existing.emailAddresses?.[0]?.emailAddress ?? null);
+    } else if (role !== "nfm" && oldRole === "nfm") {
+      await setNfmAuditorInactiveByClerkId(clerkUserId);
+    } else if (role === "nfm" && oldRole === "nfm") {
+      // rename
+      const ren = await renameNfmAuditorByClerkId(clerkUserId, firstName, lastName, existing.emailAddresses?.[0]?.emailAddress ?? null);
+      if (ren.ok) {
+        const updateRecords = String(formData.get("updateAuditorRecords") ?? "") === "on";
+        if (updateRecords && ren.oldKey !== ren.newKey) {
+          const count = await updateRecordsByExactTokenReplace(ren.oldKey, ren.newName);
+          try {
+            await db.auditLog.create({
+              data: {
+                action: "AUDITOR_RECORDS_RENAMED",
+                userId: authz.viewer.id,
+                userName: authz.viewer.name,
+                oldValue: ren.oldName,
+                newValue: `${ren.newName} (${count} records)`,
+              },
+            });
+          } catch (e) {
+            console.error("audit log failed:", e);
+          }
+        }
+      }
+    }
+  } catch (e) {
+    console.error("auditor sync failed:", e);
+    auditorSyncFailed = true;
+  }
+
   try {
     await withDbRetry(async () => {
       await db.userScope.deleteMany({ where: { clerkUserId } });
@@ -287,5 +345,6 @@ export async function updateUserAction(_prev: ActionResult, formData: FormData):
   }
 
   revalidatePath("/admin/users");
+  if (auditorSyncFailed) return { ok: true, message: `${t("users_saved")} ${t("aud_sync_warn")}` };
   return { ok: true, message: t("users_saved") };
 }

@@ -15,7 +15,9 @@ export default function NavLinks({ isAdmin }: { isAdmin: boolean }) {
     ...(isAdmin
       ? ([
           ["/admin/users", t("nav_users")],
+          ["/admin/auditors", t("nav_auditors")],
           ["/admin/import", t("nav_import")],
+          ["/admin/reset", t("nav_reset")],
         ] as [string, string][])
       : []),
   ];

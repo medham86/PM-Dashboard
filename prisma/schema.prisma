@@ -140,9 +140,22 @@ model ImportLog {
 }
 
 // Who changed what (status edits, manually added sites).
+model NfmAuditor {
+  id          Int      @id @default(autoincrement())
+  clerkUserId String?  @unique
+  name        String
+  nameKey     String
+  active      Boolean  @default(true)
+  source      String   @default("account") // "account" | "manual"
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([nameKey])
+}
+
 model AuditLog {
   id          Int      @id @default(autoincrement())
-  action      String                      // STATUS_CHANGE | SITE_CREATED
+  action      String                      // STATUS_CHANGE | SITE_CREATED | REVIEW_EDIT | RESET_DATA | AUDITOR_SYNCED | AUDITOR_ADDED | AUDITOR_RENAMED | AUDITOR_ACTIVE_CHANGED | AUDITOR_DELETED | AUDITOR_RECORDS_RENAMED
   siteCode    String?
   workOrderId Int?
   field       String?

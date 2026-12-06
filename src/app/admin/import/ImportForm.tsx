@@ -51,7 +51,12 @@ export default function ImportForm() {
             <div className="mt-3">
               <p className="text-sm font-semibold text-plan">{t("imp_warnings", { n: s.warnings.length })}</p>
               <ul className="mt-1 max-h-32 list-inside list-disc overflow-auto text-sm text-plan">
-                {s.warnings.slice(0, 50).map((w, i) => <li key={i}>{t("row_n", { row: w.row })}: {t(w.key, { code: w.code ?? "" })}</li>)}
+                {s.warnings.slice(0, 50).map((w, i) => {
+                  if ((w as any).details && w.key === "warn_auditor_not_in_list") {
+                    return <li key={i}>{t("row_n", { row: w.row })}: {t(w.key, { code: w.code ?? "", names: (w as any).details })}</li>;
+                  }
+                  return <li key={i}>{t("row_n", { row: w.row })}: {t(w.key, { code: w.code ?? "" })}</li>;
+                })}
               </ul>
             </div>
           )}

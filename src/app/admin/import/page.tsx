@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { getT } from "@/lib/i18n/server";
 import ImportForm from "./ImportForm";
@@ -14,6 +15,9 @@ export default async function ImportPage() {
       <p className="text-sm">
         {t("imp_template_help")}{" "}
         <a className="font-semibold text-acc underline" href="/api/template?fy=FY26-27">{t("btn_template")}</a>
+      </p>
+      <p className="text-sm">
+        <Link className="font-semibold text-acc underline" href="/admin/reset">{t("reset_link_from_import")}</Link>
       </p>
       <ImportForm />
     </div>

@@ -1,7 +1,9 @@
 import ExcelJS from "exceljs";
 import type { FinalStatus, PackageStatus, VisitMode } from "@prisma/client";
+import { db } from "@/lib/db";
 import type { Key } from "@/lib/i18n/dict";
 import { cellText, parseDate, parseMonth, parseVisit } from "./normalize";
+import { splitAuditors, joinAuditors, nameKeyOf } from "@/lib/auditors";
 
 export interface ParsedPmRow {
   rowNumber: number;
@@ -30,7 +32,7 @@ export interface ParsedPmRow {
   raw: Record<string, string>;
 }
 export interface RowError { row: number; key: Key; code?: string }
-export interface RowWarning { row: number; key: Key; code?: string }
+export interface RowWarning { row: number; key: Key; code?: string; details?: string }
 
 export type ParsedPresent = {
   prevPmDate: boolean;
@@ -176,6 +178,28 @@ export async function parsePmWorkbook(buf: Buffer, fiscalYear: string) {
       const snagC = capText(snagRaw);
       if (audC.truncated || issC.truncated || snagC.truncated) warnings.push({ row: r, key: "warn_text_truncated", code });
 
+      // Canonicalize auditors if column present
+      let nfmAuditorOut: string | null = null;
+      if (cols.nfmAuditor) {
+        if (audRaw) {
+          const tokens = splitAuditors(audRaw);
+          const allAuditors = await db.nfmAuditor.findMany({ where: { active: true } });
+          const nameByKey = new Map<string, string>();
+          for (const a of allAuditors) nameByKey.set(a.nameKey, a.name);
+          const out: string[] = [];
+          const unknown: string[] = [];
+          for (const tkn of tokens) {
+            const k = nameKeyOf(tkn);
+            if (k && nameByKey.has(k)) out.push(nameByKey.get(k)!);
+            else { out.push(tkn); if (tkn) unknown.push(tkn); }
+          }
+          nfmAuditorOut = joinAuditors(out) || null;
+          if (unknown.length) warnings.push({ row: r, key: "warn_auditor_not_in_list", code, details: unknown.join(", ") });
+        } else {
+          nfmAuditorOut = null; // empty cell: keep null but present flag will control upsert
+        }
+      }
+
       rows.push({
         rowNumber: r, code, nfmRegion, subRegion,
         priority: cellText(get(row, "priority")) || null,
@@ -192,7 +216,7 @@ export async function parsePmWorkbook(buf: Buffer, fiscalYear: string) {
         packageStatus: pkg === "OK" ? "OK" : pkg === "NOK" ? "NOK" : null,
         finalStatus: FINAL[norm(cellText(get(row, "finalStatus")))] ?? null,
         pmQi: qi.value,
-        nfmAuditor: audRaw ? audC.text : null,
+        nfmAuditor: cols.nfmAuditor ? nfmAuditorOut : null,
         pkgIssueDetails: issRaw ? issC.text : null,
         nfmSnag: snagRaw ? snagC.text : null,
         raw,

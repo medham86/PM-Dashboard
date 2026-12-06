@@ -47,6 +47,11 @@ Also: Recharts charts and technician assignment screens.
 - Import tests (opt in, uses temporary `ZZTEST...` rows): `$env:ALLOW_TEST_DB="1"; npx tsx scripts/test-import.ts`
 - Role migration (dry run; add `--apply` only after review): `npx tsx scripts/migrate-roles.ts`
 
+## Reset & restore (admin)
+- Admin page: `/admin/reset` (also linked from Import page). Modes: replace one FY (delete only PM WOs for that FY) or wipe everything (delete all EM readings, WOs, generators, sites). Never deletes `UserScope` or `AuditLog`.
+- Download backup from the page (uses `GET /api/backup?mode=A|B&fy=...`, admin only). Backups are gzip JSON of affected rows. Large backups may hit Vercel limits; use a Neon branch as extra safety.
+- Restore tool (test on a copy DB): `npx tsx scripts/restore-backup.ts <backup.json.gz>` (dry run), add `--apply` to write, add `--replace` to clear target tables first if non-empty. Documented for recovery after a reset.
+
 ## Language
 English by default; the header button switches to Arabic (RTL) and is remembered in a cookie.
 Text lives in `src/lib/i18n/dict.ts`.

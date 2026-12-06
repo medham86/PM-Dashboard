@@ -5,6 +5,7 @@ import { clerkClient } from "@clerk/nextjs/server";
 import { db, withDbRetry } from "@/lib/db";
 import { getViewerOrNull } from "@/lib/auth";
 import { getT } from "@/lib/i18n/server";
+import { setNfmAuditorActiveForClerkId, setNfmAuditorDeletedByClerkId } from "@/lib/auditors-sync";
 
 export type ActionResult = { ok: true; message?: string } | { ok: false; message: string };
 
@@ -60,6 +61,12 @@ export async function setUserDisabledAction(clerkUserId: string, disabled: boole
     console.error("ban/unban error:", e);
     return { ok: false, message: longMsg ? t("users_err_clerk", { msg: longMsg }) : t("save_failed") };
   }
+  // sync auditor active
+  try {
+    if (role === "nfm") await setNfmAuditorActiveForClerkId(clerkUserId, !disabled);
+  } catch (e) {
+    console.error("auditor sync failed:", e);
+  }
 
   try {
     await db.auditLog.create({
@@ -114,6 +121,11 @@ export async function deleteUserAction(clerkUserId: string): Promise<ActionResul
     const longMsg = clerkErr?.errors?.[0]?.longMessage || clerkErr?.errors?.[0]?.message || "";
     console.error("deleteUser Clerk error:", e);
     return { ok: false, message: longMsg ? t("users_err_clerk", { msg: longMsg }) : t("save_failed") };
+  }
+  try {
+    await setNfmAuditorDeletedByClerkId(clerkUserId);
+  } catch (e) {
+    console.error("auditor sync failed:", e);
   }
 
   try {
