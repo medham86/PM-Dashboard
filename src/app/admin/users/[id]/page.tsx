@@ -3,6 +3,7 @@ import { clerkClient } from "@clerk/nextjs/server";
 import { normalizeRole, requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { getT } from "@/lib/i18n/server";
+import { nameKeyOf } from "@/lib/auditors";
 import EditUserForm from "./EditUserForm";
 
 type Props = { params: Promise<{ id: string }> };
@@ -44,6 +45,20 @@ export default async function EditUserPage({ params }: Props) {
     return [...byR.entries()].map(([region, v]) => ({ region, whole: v.whole, subs: v.subs }));
   })();
 
+  let affectedRecordsCount = 0;
+  if (role === "nfm") {
+    const auditor = await db.nfmAuditor.findFirst({ where: { clerkUserId: id }, select: { nameKey: true } });
+    if (auditor) {
+      const wos = await db.workOrder.findMany({ where: { nfmAuditor: { not: null } }, select: { nfmAuditor: true } });
+      for (const wo of wos) {
+        const txt = wo.nfmAuditor ?? "";
+        // quick check
+        const parts = txt.split(/[\n,;،/]+/);
+        if (parts.some((p) => nameKeyOf(p) === auditor.nameKey)) affectedRecordsCount++;
+      }
+    }
+  }
+
   return (
     <div className="mx-auto max-w-[900px] space-y-4">
       <h1 className="text-xl font-extrabold">{t("users_edit_title")}</h1>
@@ -56,6 +71,8 @@ export default async function EditUserPage({ params }: Props) {
         banned={user.banned === true}
         regions={regions}
         initialScopes={initialScopes}
+        affectedRecordsCount={affectedRecordsCount}
+        isNfmCurrent={role === "nfm"}
       />
     </div>
   );

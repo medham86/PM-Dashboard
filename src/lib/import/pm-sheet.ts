@@ -1,6 +1,5 @@
 import ExcelJS from "exceljs";
 import type { FinalStatus, PackageStatus, VisitMode } from "@prisma/client";
-import { db } from "@/lib/db";
 import type { Key } from "@/lib/i18n/dict";
 import { cellText, parseDate, parseMonth, parseVisit } from "./normalize";
 import { splitAuditors, joinAuditors, nameKeyOf } from "@/lib/auditors";
@@ -103,7 +102,7 @@ function capText(s: string): { text: string; truncated: boolean } {
   return { text: t.slice(0, 5000), truncated: true };
 }
 
-export async function parsePmWorkbook(buf: Buffer, fiscalYear: string) {
+export async function parsePmWorkbook(buf: Buffer, fiscalYear: string, activeAuditors: { name: string; nameKey: string }[] = []) {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buf as unknown as ArrayBuffer);
 
@@ -183,9 +182,8 @@ export async function parsePmWorkbook(buf: Buffer, fiscalYear: string) {
       if (cols.nfmAuditor) {
         if (audRaw) {
           const tokens = splitAuditors(audRaw);
-          const allAuditors = await db.nfmAuditor.findMany({ where: { active: true } });
           const nameByKey = new Map<string, string>();
-          for (const a of allAuditors) nameByKey.set(a.nameKey, a.name);
+          for (const a of activeAuditors) nameByKey.set(a.nameKey, a.name);
           const out: string[] = [];
           const unknown: string[] = [];
           for (const tkn of tokens) {

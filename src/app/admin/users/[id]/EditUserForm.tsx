@@ -16,6 +16,8 @@ export default function EditUserForm({
   banned,
   regions,
   initialScopes,
+  affectedRecordsCount = 0,
+  isNfmCurrent = false,
 }: {
   clerkUserId: string;
   initialFirstName: string;
@@ -25,6 +27,8 @@ export default function EditUserForm({
   banned: boolean;
   regions: RegionTree[];
   initialScopes: { region: string; whole: boolean; subs: string[] }[];
+  affectedRecordsCount?: number;
+  isNfmCurrent?: boolean;
 }) {
   const t = useT();
   const [state, setState] = useState<ActionResult>({ ok: true, message: "" });
@@ -33,6 +37,7 @@ export default function EditUserForm({
   const [scopesJson, setScopesJson] = useState(JSON.stringify(initialScopes));
   const [newPw, setNewPw] = useState("");
   const [busy, setBusy] = useState(false);
+  const [updateAuditorRecords, setUpdateAuditorRecords] = useState(true);
   const input = "input";
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -41,6 +46,7 @@ export default function EditUserForm({
     fd.set("clerkUserId", clerkUserId);
     fd.set("role", role);
     fd.set("scopes", scopesJson);
+    fd.set("updateAuditorRecords", updateAuditorRecords ? "on" : "");
     startTransition(async () => {
       const res = await updateUserAction({ ok: true, message: "" }, fd);
       setState(res);
@@ -101,6 +107,14 @@ export default function EditUserForm({
           <p className="mb-2 text-sm font-semibold">{t("users_regions_title")}</p>
           <RegionPicker regions={regions} initial={initialScopes} role={role} disabled={pending || busy} onChange={setScopesJson} />
         </div>
+        {isNfmCurrent && (
+          <div className="sm:col-span-2">
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" checked={updateAuditorRecords} onChange={(e) => setUpdateAuditorRecords(e.target.checked)} />
+              <span>{t("aud_update_records_label", { n: affectedRecordsCount })}</span>
+            </label>
+          </div>
+        )}
         {state && !state.ok && state.message && (
           <p className="rounded-md border border-late p-3 text-sm font-semibold text-late sm:col-span-2">{state.message}</p>
         )}

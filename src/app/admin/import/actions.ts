@@ -33,7 +33,8 @@ export async function importPm(_: ImportState, fd: FormData): Promise<ImportStat
 
   let parsed;
   try {
-    parsed = await parsePmWorkbook(Buffer.from(await file.arrayBuffer()), fy);
+    const activeAuditors = await db.nfmAuditor.findMany({ where: { active: true }, select: { name: true, nameKey: true } });
+    parsed = await parsePmWorkbook(Buffer.from(await file.arrayBuffer()), fy, activeAuditors);
   } catch {
     return { status: "error", message: t("imp_err_read") };
   }

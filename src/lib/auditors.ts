@@ -47,6 +47,57 @@ export function canonicalize(
   return { names, unknown };
 }
 
+export type ComputeAllowedInput = {
+  auditors: { id: number; name: string; nameKey: string; active: boolean; source: "account" | "manual"; clerkUserId: string | null }[];
+  scopes: { clerkUserId: string; nfmRegion: string; subRegion: string | null }[];
+  record: { nfmRegion: string; subRegion: string | null };
+  currentNames: string[];
+  showAll?: boolean;
+};
+
+export function computeAllowed(input: ComputeAllowedInput): string[] {
+  const { auditors, scopes, record, currentNames, showAll } = input;
+  const currentKeys = new Set(currentNames.map((n) => nameKeyOf(n)));
+  const scopeByClerk = new Map<string, { nfmRegion: string; subRegion: string | null }[]>();
+  for (const s of scopes) {
+    const arr = scopeByClerk.get(s.clerkUserId) ?? [];
+    arr.push({ nfmRegion: s.nfmRegion, subRegion: s.subRegion });
+    scopeByClerk.set(s.clerkUserId, arr);
+  }
+  const allowed = new Set<string>();
+  for (const a of auditors) {
+    if (!a.active) continue;
+    const isCurrent = currentKeys.has(a.nameKey);
+    if (a.source === "manual") {
+      allowed.add(a.name);
+      continue;
+    }
+    if (showAll) {
+      allowed.add(a.name);
+      continue;
+    }
+    if (isCurrent) {
+      allowed.add(a.name);
+      continue;
+    }
+    if (!a.clerkUserId) {
+      allowed.add(a.name);
+      continue;
+    }
+    const userScopes = scopeByClerk.get(a.clerkUserId) ?? [];
+    if (userScopes.length === 0) continue;
+    const okScope = userScopes.some((sc) => {
+      if (sc.nfmRegion !== record.nfmRegion) return false;
+      if (sc.subRegion && sc.subRegion !== record.subRegion) return false;
+      return true;
+    });
+    if (okScope) allowed.add(a.name);
+  }
+  // always include current/legacy names
+  for (const cn of currentNames) allowed.add(cn);
+  return [...allowed].sort((a, b) => a.localeCompare(b));
+}
+
 export function displayNameOf(
   firstName: string | null | undefined,
   lastName: string | null | undefined,

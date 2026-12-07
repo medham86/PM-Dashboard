@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { canEditRecords, getViewer, workOrderScope } from "@/lib/auth";
 import { getT } from "@/lib/i18n/server";
 import { fmtDate } from "@/lib/labels";
-import { splitAuditors } from "@/lib/auditors";
+import { splitAuditors, computeAllowed } from "@/lib/auditors";
 import ReviewForm from "./ReviewForm";
 
 export default async function SiteReviewPage({ params }: { params: Promise<{ id: string }> }) {
@@ -18,35 +18,21 @@ export default async function SiteReviewPage({ params }: { params: Promise<{ id:
   const { t } = await getT();
   const editable = canEditRecords(v);
 
-  // Load auditor options
   const allAuditors = await db.nfmAuditor.findMany({ where: { active: true }, orderBy: { name: "asc" } });
   const allScopes = await db.userScope.findMany({ select: { clerkUserId: true, nfmRegion: true, subRegion: true } });
-  const scopeByClerk = new Map<string, { nfmRegion: string; subRegion: string | null }[]>();
-  for (const s of allScopes) {
-    const arr = scopeByClerk.get(s.clerkUserId) ?? [];
-    arr.push({ nfmRegion: s.nfmRegion, subRegion: s.subRegion });
-    scopeByClerk.set(s.clerkUserId, arr);
-  }
   const currentNames = splitAuditors(wo.nfmAuditor);
-  const currentKeys = new Set(currentNames.map((n) => n.toLocaleLowerCase("en-US").normalize("NFKC").replace(/\s+/g, " ").trim()));
-
-  const available = allAuditors.filter((a) => {
-    if (a.source === "manual") return true;
-    if (!a.clerkUserId) return true;
-    const scopes = scopeByClerk.get(a.clerkUserId) ?? [];
-    if (scopes.length === 0) return false;
-    return scopes.some((sc) => {
-      if (sc.nfmRegion !== wo.nfmRegion) return false;
-      if (sc.subRegion && sc.subRegion !== wo.subRegion) return false;
-      return true;
-    });
+  const allowedNames = computeAllowed({
+    auditors: allAuditors.map((a) => ({ id: a.id, name: a.name, nameKey: a.nameKey, active: a.active, source: a.source as "account" | "manual", clerkUserId: a.clerkUserId })),
+    scopes: allScopes,
+    record: { nfmRegion: wo.nfmRegion, subRegion: wo.subRegion },
+    currentNames,
+    showAll: false,
   });
-  const availableKeys = new Set(available.map((a) => a.nameKey));
+  const allowedKeys = new Set(allowedNames.map((n) => n.toLocaleLowerCase("en-US").normalize("NFKC").replace(/\s+/g, " ").trim()));
   const legacyNames = currentNames.filter((n) => {
     const k = n.toLocaleLowerCase("en-US").normalize("NFKC").replace(/\s+/g, " ").trim();
-    return !availableKeys.has(k);
+    return !allowedKeys.has(k);
   });
-
   const myAuditor = v.role === "nfm" ? allAuditors.find((a) => a.clerkUserId === v.id) : null;
 
   return (
@@ -75,7 +61,7 @@ export default async function SiteReviewPage({ params }: { params: Promise<{ id:
               pkgIssueDetails: wo.pkgIssueDetails ?? null,
               nfmSnag: wo.nfmSnag ?? null,
             }}
-            availableAuditors={available.map((a) => ({ id: a.id, name: a.name }))}
+            availableAuditors={allowedNames.map((name) => ({ id: 0, name }))}
             legacyAuditors={legacyNames}
             myAuditorName={myAuditor?.name ?? null}
             isAdmin={v.role === "admin"}

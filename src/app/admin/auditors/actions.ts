@@ -34,7 +34,7 @@ export async function syncAuditorsAction(): Promise<ActionResult> {
     return { ok: true, message: t("aud_sync_done", { a: res.added, u: res.updated, d: res.deactivated }) };
   } catch (e) {
     console.error("syncAuditorsAction failed:", e);
-    return { ok: false, message: t("save_failed") };
+    return { ok: false, message: t("users_err_clerk", { msg: "sync failed" }) };
   }
 }
 

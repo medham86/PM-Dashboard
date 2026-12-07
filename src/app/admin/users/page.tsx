@@ -3,6 +3,7 @@ import { clerkClient } from "@clerk/nextjs/server";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { getT } from "@/lib/i18n/server";
+import SyncUsersButton from "./SyncUsersButton";
 
 export const maxDuration = 60;
 
@@ -42,7 +43,6 @@ export default async function UsersPage({ searchParams }: Props) {
     if (role === "admin") return t("users_regions_all");
     const list = scopesByUser.get(clerkUserId) ?? [];
     if (list.length === 0) return t("users_regions_none");
-    // group
     const byRegion = new Map<string, string[]>();
     const whole: string[] = [];
     for (const s of list) {
@@ -71,9 +71,12 @@ export default async function UsersPage({ searchParams }: Props) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-extrabold">{t("users_title")}</h1>
-        <Link href="/admin/users/new" className="btn btn-primary">
-          + {t("users_add")}
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <SyncUsersButton />
+          <Link href="/admin/users/new" className="btn btn-primary">
+            + {t("users_add")}
+          </Link>
+        </div>
       </div>
       <form method="get" className="flex flex-wrap gap-2">
         <input

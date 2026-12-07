@@ -7,7 +7,7 @@ import { db, withDbRetry } from "@/lib/db";
 import { canAccessRegion, canEditRecords, getViewerOrNull, workOrderScope } from "@/lib/auth";
 import { getT } from "@/lib/i18n/server";
 import { STATUS_COLOR } from "@/lib/labels";
-import { splitAuditors, joinAuditors } from "@/lib/auditors";
+import { splitAuditors, joinAuditors, computeAllowed } from "@/lib/auditors";
 
 export type Result = { ok: true } | { ok: false; message: string };
 
@@ -81,43 +81,19 @@ export async function updateReview(id: number, fd: FormData): Promise<Result> {
   const submittedAuditors = splitAuditors(auditorRaw);
   const allAuditors = await db.nfmAuditor.findMany({ where: { active: true }, orderBy: { name: "asc" } });
   const allScopes = await db.userScope.findMany({ select: { clerkUserId: true, nfmRegion: true, subRegion: true } });
-  const scopeByClerk = new Map<string, { nfmRegion: string; subRegion: string | null }[]>();
-  for (const sc of allScopes) {
-    const arr = scopeByClerk.get(sc.clerkUserId) ?? [];
-    arr.push({ nfmRegion: sc.nfmRegion, subRegion: sc.subRegion });
-    scopeByClerk.set(sc.clerkUserId, arr);
-  }
   const currentAuditors = splitAuditors(wo.nfmAuditor);
-  const currentKeys = new Set(currentAuditors.map((n) => n.toLocaleLowerCase("en-US").normalize("NFKC").replace(/\s+/g, " ").trim()));
-
-  const allowedNames = new Set<string>();
-  for (const a of allAuditors) {
-    if (a.source === "manual") {
-      allowedNames.add(a.name);
-      continue;
-    }
-    if (!a.clerkUserId) {
-      allowedNames.add(a.name);
-      continue;
-    }
-    const scopes = scopeByClerk.get(a.clerkUserId) ?? [];
-    if (scopes.length === 0) continue;
-    const okScope = scopes.some((sc) => {
-      if (sc.nfmRegion !== wo.nfmRegion) return false;
-      if (sc.subRegion && sc.subRegion !== wo.subRegion) return false;
-      return true;
-    });
-    if (okScope) allowedNames.add(a.name);
-  }
-  // Allow current/legacy names too
-  for (const cn of currentAuditors) allowedNames.add(cn);
-
-  const allowedKeys = new Set([...allowedNames].map((n) => n.toLocaleLowerCase("en-US").normalize("NFKC").replace(/\s+/g, " ").trim()));
+  const allowedNames = computeAllowed({
+    auditors: allAuditors.map((a) => ({ id: a.id, name: a.name, nameKey: a.nameKey, active: a.active, source: a.source as "account" | "manual", clerkUserId: a.clerkUserId })),
+    scopes: allScopes,
+    record: { nfmRegion: wo.nfmRegion, subRegion: wo.subRegion },
+    currentNames: currentAuditors,
+    showAll: false,
+  });
+  const allowedKeys = new Set(allowedNames.map((n) => n.toLocaleLowerCase("en-US").normalize("NFKC").replace(/\s+/g, " ").trim()));
   for (const name of submittedAuditors) {
     const k = name.toLocaleLowerCase("en-US").normalize("NFKC").replace(/\s+/g, " ").trim();
     if (!allowedKeys.has(k)) return { ok: false, message: t("err_auditor_unknown") };
   }
-  // canonicalize to stored spellings (prefer allowedNames spellings)
   const nameByKey = new Map<string, string>();
   for (const n of allowedNames) nameByKey.set(n.toLocaleLowerCase("en-US").normalize("NFKC").replace(/\s+/g, " ").trim(), n);
   const canonicalAuditors = submittedAuditors.map((n) => {
