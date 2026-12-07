@@ -5,10 +5,17 @@ import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 import { getT } from "@/lib/i18n/server";
 import { parsePmWorkbook } from "@/lib/import/pm-sheet";
-import { upserts } from "@/lib/import/upsert";
+import {
+  computeCoverage,
+  ResetCoreError,
+  runResetCore,
+  type ResetCoverage,
+  type ResetMode,
+  type ResetTimings,
+} from "@/lib/reset-core";
 import type { Key } from "@/lib/i18n/dict";
 
-export type ResetMode = "A" | "B";
+export type { ResetMode } from "@/lib/reset-core";
 
 export type ResetAnalyzeState = {
   status: "idle" | "ready" | "blocked" | "error";
@@ -35,6 +42,7 @@ export type ResetAnalyzeState = {
     };
     createCounts: { workOrders: number; sites: number };
     missingSitesInDbNotInFile: { count: number; examples: string[] };
+    coverage: ResetCoverage;
     scopeRegionsNoData: string[];
     present: unknown;
   };
@@ -45,11 +53,24 @@ export type ResetExecuteState = {
   message?: string;
   deleted?: { workOrders: number; sites: number; generators: number; emReadings: number };
   created?: { workOrders: number; sites: number };
+  coverage?: ResetCoverage;
+  timings?: ResetTimings;
+  statements?: number;
+};
+
+export type ResetStatusState = {
+  status: "idle" | "ok" | "error";
+  message?: string;
+  fy?: string;
+  workOrders?: number;
+  sites?: number;
+  sitesTotal?: number;
+  lastReset?: { createdAt: string; summary: string | null } | null;
+  lockHeld?: boolean;
 };
 
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
 const INVALID_THRESHOLD = 0.2;
-const CHUNK = 100;
 
 function headerColumnsPreview(parsed: Awaited<ReturnType<typeof parsePmWorkbook>>): { found: string[]; missing: string[] } {
   const present = parsed.present;
@@ -80,6 +101,7 @@ export async function executeReset(_: ResetExecuteState, fd: FormData): Promise<
   const mode = (String(fd.get("mode") ?? "A") === "B" ? "B" : "A") as ResetMode;
   const fy = String(fd.get("fy") ?? "").trim().toUpperCase();
   const deleteOrphanSites = fd.get("deleteOrphanSites") === "on";
+  const coverageConfirm = fd.get("coverageConfirm") === "on";
   const confirmPhrase = String(fd.get("confirmPhrase") ?? "").trim();
   const backupDownloaded = fd.get("backupDownloaded") === "true";
   const file = fd.get("file");
@@ -112,99 +134,15 @@ export async function executeReset(_: ResetExecuteState, fd: FormData): Promise<
   }
 
   try {
-    const result = await db.$transaction(
-      async (tx) => {
-        // Advisory lock: prevent concurrent reset/import
-        const lockRes = await tx.$queryRawUnsafe<{ locked: boolean }[]>(
-          "SELECT pg_try_advisory_xact_lock(hashtext('pm_reset_lock')) as locked",
-        );
-        const locked = lockRes?.[0]?.locked ?? false;
-        if (!locked) throw new Error("LOCKED");
-
-        let deleted = { workOrders: 0, sites: 0, generators: 0, emReadings: 0 };
-        const fileCodes = new Set(parsed.rows.map((r) => r.code));
-
-        if (mode === "B") {
-          // Wipe: EmReading -> WorkOrder -> Generator -> Site
-          const delEm = await tx.emReading.deleteMany({});
-          const delWo = await tx.workOrder.deleteMany({});
-          const delGen = await tx.generator.deleteMany({});
-          const delSite = await tx.site.deleteMany({});
-          deleted = { emReadings: delEm.count, workOrders: delWo.count, generators: delGen.count, sites: delSite.count };
-        } else {
-          // Mode A: delete PM work orders for fy, and their EM readings via cascade? EmReading relates to WorkOrder; deleting WOs will remove EmReading rows if onDelete cascade? Schema: EmReading has workOrder relation without onDelete shown; but safer delete EM readings for those WOs first.
-          const woIds = await tx.workOrder.findMany({ where: { kind: "PM", fiscalYear: fy }, select: { id: true } });
-          const ids = woIds.map((w) => w.id);
-          if (ids.length) {
-            const delEm = await tx.emReading.deleteMany({ where: { workOrderId: { in: ids } } });
-            deleted.emReadings = delEm.count;
-          }
-          const delWo = await tx.workOrder.deleteMany({ where: { kind: "PM", fiscalYear: fy } });
-          deleted.workOrders = delWo.count;
-
-          if (deleteOrphanSites) {
-            const allSites = await tx.site.findMany({ select: { code: true } });
-            const candidates = allSites.map((s) => s.code).filter((c) => !fileCodes.has(c));
-            if (candidates.length) {
-              const withAnyWo = await tx.workOrder.findMany({
-                where: { siteCode: { in: candidates } },
-                select: { siteCode: true },
-                distinct: ["siteCode"],
-              });
-              const hasWo = new Set(withAnyWo.map((w) => w.siteCode));
-              const orphans = candidates.filter((c) => !hasWo.has(c));
-              if (orphans.length) {
-                // delete generators of orphans first
-                const delGen = await tx.generator.deleteMany({ where: { siteCode: { in: orphans } } });
-                deleted.generators = delGen.count;
-                const delSite = await tx.site.deleteMany({ where: { code: { in: orphans } } });
-                deleted.sites = delSite.count;
-              }
-            }
-          }
-        }
-
-        // Insert new data in chunks
-        let createdSites = 0;
-        let createdWos = 0;
-        const rows = parsed.rows;
-        for (let i = 0; i < rows.length; i += CHUNK) {
-          const chunk = rows.slice(i, i + CHUNK);
-          for (const r of chunk) {
-            const ops = upserts(r, fy, parsed.present);
-            // ops: [site upsert, wo upsert]
-            await ops[0];
-            await ops[1];
-          }
-          createdWos += chunk.length;
-        }
-        // Count distinct sites created/updated set
-        createdSites = fileCodes.size;
-
-        // Audit log summary
-        try {
-          await tx.auditLog.create({
-            data: {
-              action: "RESET_DATA",
-              userId: admin.id,
-              userName: admin.name,
-              newValue: JSON.stringify({
-                mode,
-                fy,
-                fileName: file.name,
-                deleted,
-                created: { workOrders: createdWos, sites: createdSites },
-              }),
-            },
-          });
-        } catch (e) {
-          console.error("reset audit log failed", e);
-        }
-
-        return { deleted, created: { workOrders: createdWos, sites: createdSites } };
-      },
-      { timeout: 120_000, maxWait: 10_000 },
-    );
+    const result = await runResetCore({
+      mode,
+      fy,
+      deleteOrphanSites,
+      coverageConfirm,
+      rows: parsed.rows,
+      fileName: file.name,
+      admin: { id: admin.id, name: admin.name ?? null },
+    });
 
     revalidatePath("/dashboard", "layout");
     return {
@@ -219,10 +157,17 @@ export async function executeReset(_: ResetExecuteState, fd: FormData): Promise<
       }),
       deleted: result.deleted,
       created: result.created,
+      coverage: result.coverage,
+      timings: result.timings,
+      statements: result.statements,
     };
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    if (msg === "LOCKED") return { status: "error", message: t("reset_err_running") };
+    if (e instanceof ResetCoreError && e.code === "LOCKED") {
+      return { status: "error", message: t("reset_err_running") };
+    }
+    if (e instanceof ResetCoreError && e.code === "COVERAGE_UNCONFIRMED") {
+      return { status: "error", message: t("reset_coverage_err") };
+    }
     console.error("executeReset failed", e);
     return { status: "error", message: t("save_failed") };
   }
@@ -263,7 +208,9 @@ export async function analyzeReset(_: ResetAnalyzeState, fd: FormData): Promise<
   }
 
   const cols = headerColumnsPreview(parsed);
+  const fileCodes = new Set(parsed.rows.map((r) => r.code));
 
+  let coverage = computeCoverage([], fileCodes);
   let deleteCounts = { workOrders: 0, emReadings: 0, generators: 0, sites: 0, nfmRiskCount: 0 };
   try {
     if (mode === "B") {
@@ -303,7 +250,6 @@ export async function analyzeReset(_: ResetAnalyzeState, fd: FormData): Promise<
       });
       let sitesToDelete = 0;
       if (deleteOrphanSites) {
-        const fileCodes = new Set(parsed.rows.map((r) => r.code));
         const allSites = await db.site.findMany({ select: { code: true } });
         const siteCodesInDb = allSites.map((s) => s.code).filter((c) => !fileCodes.has(c));
         if (siteCodesInDb.length) {
@@ -318,12 +264,21 @@ export async function analyzeReset(_: ResetAnalyzeState, fd: FormData): Promise<
       }
       deleteCounts = { workOrders: woCount, emReadings: emCount, generators: 0, sites: sitesToDelete, nfmRiskCount };
     }
+
+    const existingFySites = await db.workOrder.findMany({
+      where: { kind: "PM", fiscalYear: fy },
+      select: { siteCode: true },
+      distinct: ["siteCode"],
+    });
+    coverage = computeCoverage(
+      existingFySites.map((site) => site.siteCode),
+      fileCodes,
+    );
   } catch (e) {
     console.error(e);
     return { status: "error", message: t("save_failed"), mode, fy, deleteOrphanSites, fileName: file.name };
   }
 
-  const fileCodes = new Set(parsed.rows.map((r) => r.code));
   const allDbSites = await db.site.findMany({ select: { code: true } });
   const missingInFile = allDbSites.map((s) => s.code).filter((c) => !fileCodes.has(c));
 
@@ -361,8 +316,68 @@ export async function analyzeReset(_: ResetAnalyzeState, fd: FormData): Promise<
       deleteCounts,
       createCounts: { workOrders: parsed.rows.length, sites: fileCodes.size },
       missingSitesInDbNotInFile: { count: missingInFile.length, examples: missingInFile.slice(0, 20) },
+      coverage,
       scopeRegionsNoData,
       present: parsed.present,
     },
   };
+}
+
+export async function checkResetStatus(fyInput: string): Promise<ResetStatusState> {
+  await requireAdmin();
+
+  const fy = fyInput.trim().toUpperCase();
+  if (!/^FY\d{2}-\d{2}$/.test(fy)) return { status: "error", message: "invalid_fy", fy };
+
+  try {
+    const fyWhere = { kind: "PM" as const, fiscalYear: fy };
+    const [workOrders, fySites, sitesTotal, lastReset, lockRes] = await Promise.all([
+      db.workOrder.count({ where: fyWhere }),
+      db.workOrder.findMany({ where: fyWhere, select: { siteCode: true }, distinct: ["siteCode"] }),
+      db.site.count(),
+      db.auditLog.findFirst({
+        where: { action: "RESET_DATA" },
+        orderBy: { createdAt: "desc" },
+        select: { createdAt: true, newValue: true },
+      }),
+      db.$queryRawUnsafe<{ locked: boolean }[]>(
+        "SELECT pg_try_advisory_xact_lock(hashtext('pm_reset_lock')) as locked",
+      ),
+    ]);
+
+    let summary: string | null = lastReset?.newValue ?? null;
+    if (summary) {
+      try {
+        const parsed = JSON.parse(summary) as {
+          mode?: string;
+          fy?: string;
+          deleted?: unknown;
+          created?: unknown;
+          coverage?: unknown;
+        };
+        summary = JSON.stringify({
+          mode: parsed.mode,
+          fy: parsed.fy,
+          deleted: parsed.deleted,
+          created: parsed.created,
+          coverage: parsed.coverage,
+        });
+      } catch {
+        // keep the raw summary
+      }
+    }
+
+    return {
+      status: "ok",
+      fy,
+      workOrders,
+      sites: fySites.length,
+      sitesTotal,
+      lastReset: lastReset ? { createdAt: lastReset.createdAt.toISOString(), summary } : null,
+      lockHeld: !(lockRes?.[0]?.locked ?? false),
+    };
+  } catch (e) {
+    console.error("checkResetStatus failed", e);
+    return { status: "error", message: "status_failed", fy };
+  }
 }

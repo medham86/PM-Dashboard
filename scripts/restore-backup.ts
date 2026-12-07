@@ -6,13 +6,11 @@
  *   npx tsx scripts/restore-backup.ts <backup.json.gz> --apply --replace  # clear scope then restore
  *
  * Safety: never touches UserScope or AuditLog. Runs in a transaction.
- * Requires DATABASE_URL in env (.env). Test on a copy first.
+ * Requires DIRECT_URL in env (.env). Test on a copy first.
  */
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
-import { PrismaClient } from "@prisma/client";
-
-const prisma = new PrismaClient();
+import { createDirectPrisma } from "../src/lib/direct-db";
 
 type Backup = {
   meta: { mode: "A" | "B"; fy: string; createdAt: string; createdBy: string };
@@ -48,13 +46,14 @@ async function main() {
   );
   console.log(`Mode: ${apply ? (replace ? "APPLY + REPLACE" : "APPLY") : "DRY-RUN"}`);
 
-  if (!apply) {
-    console.log("Dry run only. Re-run with --apply to write.");
-    await prisma.$disconnect();
-    return;
-  }
+  const prisma = createDirectPrisma();
+  try {
+    if (!apply) {
+      console.log("Dry run only. Re-run with --apply to write.");
+      return;
+    }
 
-  await prisma.$transaction(
+    await prisma.$transaction(
     async (tx) => {
       // Scope checks
       if (!replace) {
@@ -169,8 +168,10 @@ async function main() {
     { timeout: 120_000 },
   );
 
-  console.log("Restore complete.");
-  await prisma.$disconnect();
+    console.log("Restore complete.");
+  } finally {
+    await prisma.$disconnect();
+  }
 }
 
 main().catch((e) => {

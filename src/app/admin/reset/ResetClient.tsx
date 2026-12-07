@@ -3,10 +3,19 @@
 import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useT } from "@/lib/i18n/client";
-import { analyzeReset, executeReset, type ResetAnalyzeState, type ResetExecuteState } from "./actions";
+import {
+  analyzeReset,
+  checkResetStatus,
+  executeReset,
+  type ResetAnalyzeState,
+  type ResetExecuteState,
+  type ResetStatusState,
+} from "./actions";
 
 const initialAnalyze: ResetAnalyzeState = { status: "idle" };
 const initialExecute: ResetExecuteState = { status: "idle" };
+const initialStatus: ResetStatusState = { status: "idle" };
+const EXECUTE_TIMEOUT_MS = 100_000;
 
 export default function ResetClient() {
   const t = useT();
@@ -17,8 +26,13 @@ export default function ResetClient() {
   const [deleteOrphanSites, setDeleteOrphanSites] = useState(false);
   const [analyzeState, setAnalyzeState] = useState<ResetAnalyzeState>(initialAnalyze);
   const [backupDownloaded, setBackupDownloaded] = useState(false);
+  const [coverageConfirm, setCoverageConfirm] = useState(false);
   const [confirmPhrase, setConfirmPhrase] = useState("");
   const [executeState, setExecuteState] = useState<ResetExecuteState>(initialExecute);
+  const [executing, setExecuting] = useState(false);
+  const [timedOut, setTimedOut] = useState(false);
+  const [statusState, setStatusState] = useState<ResetStatusState>(initialStatus);
+  const [checkingStatus, setCheckingStatus] = useState(false);
   const [pending, startTransition] = useTransition();
 
   const expectedPhrase = useMemo(() => (mode === "A" ? `REPLACE ${fy}` : "DELETE ALL"), [mode, fy]);
@@ -33,6 +47,10 @@ export default function ResetClient() {
     startTransition(async () => {
       const res = await analyzeReset(initialAnalyze, fd);
       setAnalyzeState(res);
+      setCoverageConfirm(false);
+      setExecuteState(initialExecute);
+      setTimedOut(false);
+      setStatusState(initialStatus);
       if (res.status === "ready") setStep(2);
     });
   }
@@ -63,7 +81,7 @@ export default function ResetClient() {
     }
   }
 
-  function onExecute() {
+  async function onExecute() {
     if (!file) return;
     const fd = new FormData();
     fd.set("mode", mode);
@@ -72,14 +90,47 @@ export default function ResetClient() {
     fd.set("confirmPhrase", confirmPhrase);
     fd.set("backupDownloaded", backupDownloaded ? "true" : "false");
     if (deleteOrphanSites) fd.set("deleteOrphanSites", "on");
-    startTransition(async () => {
-      const res = await executeReset(initialExecute, fd);
-      setExecuteState(res);
+    if (coverageConfirm) fd.set("coverageConfirm", "on");
+
+    setExecuting(true);
+    setTimedOut(false);
+    setStatusState(initialStatus);
+    setExecuteState(initialExecute);
+    const timeout = new Promise<"timeout">((resolve) => {
+      setTimeout(() => resolve("timeout"), EXECUTE_TIMEOUT_MS);
     });
+    try {
+      const res = await Promise.race([executeReset(initialExecute, fd), timeout]);
+      if (res === "timeout") {
+        setTimedOut(true);
+      } else {
+        setExecuteState(res);
+      }
+    } catch (e) {
+      console.error(e);
+      setExecuteState({ status: "error", message: t("save_failed") });
+    } finally {
+      setExecuting(false);
+    }
+  }
+
+  async function onCheckStatus() {
+    setCheckingStatus(true);
+    try {
+      const res = await checkResetStatus(fy);
+      setStatusState(res);
+    } catch (e) {
+      console.error(e);
+      setStatusState({ status: "error", message: "status_failed", fy });
+    } finally {
+      setCheckingStatus(false);
+    }
   }
 
   const inputCls = "input";
   const dangerBorder = "border-[var(--late)]";
+  const coverage = analyzeState.summary?.coverage;
+  const requiresCoverageConfirm = Boolean(coverage?.requiresConfirm);
 
   return (
     <div className="space-y-6">
@@ -195,6 +246,15 @@ export default function ResetClient() {
               <span className="text-mut"> {t("reset_plan_missing_sites_list", { codes: analyzeState.summary.missingSitesInDbNotInFile.examples.join(", ") })}</span>
             )}
           </p>
+          {requiresCoverageConfirm && coverage && (
+            <div className="rounded-md border border-late bg-bg p-3 text-sm font-semibold text-late">
+              {t("reset_coverage_warn", {
+                x: coverage.presentSites,
+                y: coverage.existingSites,
+                missing: coverage.missingSites,
+              })}
+            </div>
+          )}
           {analyzeState.summary.scopeRegionsNoData.length > 0 && (
             <p className="text-sm text-late">
               {t("reset_plan_scope_warn", { regions: analyzeState.summary.scopeRegionsNoData.join(", ") })}
@@ -242,6 +302,17 @@ export default function ResetClient() {
             <input type="checkbox" checked={backupDownloaded} readOnly />
             {t("reset_confirm_backup_tick")}
           </label>
+          {requiresCoverageConfirm && (
+            <label className="flex items-start gap-2 text-sm font-semibold text-late">
+              <input
+                type="checkbox"
+                checked={coverageConfirm}
+                onChange={(e) => setCoverageConfirm(e.target.checked)}
+                className="mt-1"
+              />
+              <span>{t("reset_coverage_confirm")}</span>
+            </label>
+          )}
           <label className="block text-sm">
             <span className="mb-1 block text-mut">{t("reset_confirm_phrase", { phrase: expectedPhrase })}</span>
             <input
@@ -252,22 +323,86 @@ export default function ResetClient() {
               placeholder={expectedPhrase}
             />
           </label>
-          <button
-            type="button"
-            onClick={onExecute}
-            disabled={pending || !backupDownloaded || confirmPhrase !== expectedPhrase}
-            className="btn disabled:opacity-50 bg-late text-white hover:opacity-90"
-          >
-            {pending ? t("reset_executing") : t("reset_execute")}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={onExecute}
+              disabled={
+                executing ||
+                timedOut ||
+                !backupDownloaded ||
+                (requiresCoverageConfirm && !coverageConfirm) ||
+                confirmPhrase !== expectedPhrase
+              }
+              className="btn disabled:opacity-50 bg-late text-white hover:opacity-90"
+            >
+              {executing ? t("reset_executing") : t("reset_execute")}
+            </button>
+            <button
+              type="button"
+              onClick={onCheckStatus}
+              disabled={checkingStatus}
+              className="btn btn-secondary disabled:opacity-50"
+            >
+              {checkingStatus ? t("reset_status_checking") : t("reset_check_status")}
+            </button>
+          </div>
+          {timedOut && (
+            <div className="rounded-md border border-late bg-bg p-3 text-sm font-semibold text-late">
+              {t("reset_timeout_warn")}
+            </div>
+          )}
           {executeState.status === "error" && <p className="text-sm font-semibold text-late">{executeState.message}</p>}
           {executeState.status === "done" && (
-            <div className="rounded-md border border-line bg-bg p-3 text-sm">
+            <div className="rounded-md border border-line bg-bg p-3 text-sm space-y-3">
               <p className="font-semibold">{executeState.message}</p>
-              <Link className="mt-2 inline-block font-semibold text-acc underline" href="/dashboard">
+              {executeState.timings && (
+                <div>
+                  <p className="font-semibold">{t("reset_timing_title")}</p>
+                  <ul className="mt-1 list-inside list-disc text-mut">
+                    <li>{t("reset_timing_locks", { ms: executeState.timings.locks })}</li>
+                    <li>{t("reset_timing_coverage", { ms: executeState.timings.coverage })}</li>
+                    <li>{t("reset_timing_deletes", { ms: executeState.timings.deletes })}</li>
+                    <li>{t("reset_timing_sites", { ms: executeState.timings.sites })}</li>
+                    <li>{t("reset_timing_work_orders", { ms: executeState.timings.workOrders })}</li>
+                    <li>{t("reset_timing_audit", { ms: executeState.timings.audit })}</li>
+                    <li className="font-semibold text-ink">{t("reset_timing_total", { ms: executeState.timings.total })}</li>
+                  </ul>
+                  <p className="mt-1 font-semibold text-ink">
+                    {t("reset_timing_statements", { n: executeState.statements ?? 0 })}
+                  </p>
+                </div>
+              )}
+              <Link className="inline-block font-semibold text-acc underline" href="/dashboard">
                 {t("reset_back_dashboard")}
               </Link>
             </div>
+          )}
+          {statusState.status === "ok" && (
+            <div className="rounded-md border border-line bg-bg p-3 text-sm space-y-1">
+              <p className="font-semibold">{t("reset_status_title")}</p>
+              <p>{t("reset_status_wo", { fy: statusState.fy ?? fy, n: statusState.workOrders ?? 0 })}</p>
+              <p>{t("reset_status_sites", { fy: statusState.fy ?? fy, n: statusState.sites ?? 0 })}</p>
+              <p>{t("reset_status_sites_total", { n: statusState.sitesTotal ?? 0 })}</p>
+              {statusState.lastReset ? (
+                <>
+                  <p>{t("reset_status_last_reset", { time: new Date(statusState.lastReset.createdAt).toLocaleString() })}</p>
+                  {statusState.lastReset.summary && (
+                    <p className="break-all text-mut">
+                      {t("reset_status_summary", { summary: statusState.lastReset.summary })}
+                    </p>
+                  )}
+                </>
+              ) : (
+                <p>{t("reset_status_no_reset")}</p>
+              )}
+              <p className={statusState.lockHeld ? "font-semibold text-late" : "font-semibold text-ok"}>
+                {statusState.lockHeld ? t("reset_status_lock_held") : t("reset_status_lock_free")}
+              </p>
+            </div>
+          )}
+          {statusState.status === "error" && (
+            <p className="text-sm font-semibold text-late">{t("reset_status_failed")}</p>
           )}
         </section>
       )}

@@ -191,9 +191,9 @@ export async function createUserAction(_prev: ActionResult, formData: FormData):
 
   revalidatePath("/admin/users");
   if (auditorSyncFailed) {
-    return { ok: true, message: `${t("users_created", { pw: password })} ${t("aud_sync_warn")}` };
+    return { ok: true, message: t("aud_sync_warn"), data: { email, role, password, firstName, lastName } };
   }
-  return { ok: true, message: t("users_created", { pw: password }) };
+  return { ok: true, message: t("users_created"), data: { email, role, password, firstName, lastName } };
 }
 
 export async function updateUserAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
