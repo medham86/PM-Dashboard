@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { clerkClient } from "@clerk/nextjs/server";
 import { db, withDbRetry } from "@/lib/db";
 import { getViewerOrNull } from "@/lib/auth";
@@ -56,6 +56,7 @@ export async function setUserDisabledAction(clerkUserId: string, disabled: boole
     if (disabled) await client.users.banUser(clerkUserId);
     else await client.users.unbanUser(clerkUserId);
   } catch (e: unknown) {
+    if (isRedirectError(e)) throw e;
     const clerkErr = e as { errors?: { longMessage?: string; message?: string }[] };
     const longMsg = clerkErr?.errors?.[0]?.longMessage || clerkErr?.errors?.[0]?.message || "";
     console.error("ban/unban error:", e);
@@ -65,6 +66,7 @@ export async function setUserDisabledAction(clerkUserId: string, disabled: boole
   try {
     if (role === "nfm") await setNfmAuditorActiveForClerkId(clerkUserId, !disabled);
   } catch (e) {
+    if (isRedirectError(e)) throw e;
     console.error("auditor sync failed:", e);
   }
 
@@ -78,11 +80,11 @@ export async function setUserDisabledAction(clerkUserId: string, disabled: boole
       },
     });
   } catch (e) {
+    if (isRedirectError(e)) throw e;
     console.error("audit log failed:", e);
   }
 
-  revalidatePath("/admin/users");
-  return { ok: true, message: t("users_saved") };
+  return { ok: true };
 }
 
 export async function deleteUserAction(clerkUserId: string): Promise<ActionResult> {
@@ -110,6 +112,7 @@ export async function deleteUserAction(clerkUserId: string): Promise<ActionResul
       await db.userScope.deleteMany({ where: { clerkUserId } });
     });
   } catch (e) {
+    if (isRedirectError(e)) throw e;
     console.error("delete user cleanup db failed:", e);
     return { ok: false, message: t("save_failed") };
   }
@@ -117,6 +120,7 @@ export async function deleteUserAction(clerkUserId: string): Promise<ActionResul
   try {
     await client.users.deleteUser(clerkUserId);
   } catch (e: unknown) {
+    if (isRedirectError(e)) throw e;
     const clerkErr = e as { errors?: { longMessage?: string; message?: string }[] };
     const longMsg = clerkErr?.errors?.[0]?.longMessage || clerkErr?.errors?.[0]?.message || "";
     console.error("deleteUser Clerk error:", e);
@@ -125,6 +129,7 @@ export async function deleteUserAction(clerkUserId: string): Promise<ActionResul
   try {
     await setNfmAuditorDeletedByClerkId(clerkUserId);
   } catch (e) {
+    if (isRedirectError(e)) throw e;
     console.error("auditor sync failed:", e);
   }
 
@@ -133,11 +138,11 @@ export async function deleteUserAction(clerkUserId: string): Promise<ActionResul
       data: { action: "USER_DELETED", userId: authz.viewer.id, userName: authz.viewer.name, newValue: clerkUserId },
     });
   } catch (e) {
+    if (isRedirectError(e)) throw e;
     console.error("audit log failed:", e);
   }
 
-  revalidatePath("/admin/users");
-  return { ok: true, message: t("users_saved") };
+  return { ok: true };
 }
 
 export async function setUserPasswordAction(clerkUserId: string, newPassword: string): Promise<ActionResult> {
@@ -150,6 +155,7 @@ export async function setUserPasswordAction(clerkUserId: string, newPassword: st
   try {
     await client.users.updateUser(clerkUserId, { password: newPassword });
   } catch (e: unknown) {
+    if (isRedirectError(e)) throw e;
     const clerkErr = e as { errors?: { longMessage?: string; message?: string }[] };
     const longMsg = clerkErr?.errors?.[0]?.longMessage || clerkErr?.errors?.[0]?.message || "";
     console.error("set password error:", e);
@@ -161,9 +167,9 @@ export async function setUserPasswordAction(clerkUserId: string, newPassword: st
       data: { action: "USER_PASSWORD_SET", userId: authz.viewer.id, userName: authz.viewer.name, newValue: clerkUserId },
     });
   } catch (e) {
+    if (isRedirectError(e)) throw e;
     console.error("audit log failed:", e);
   }
 
-  revalidatePath("/admin/users");
-  return { ok: true, message: t("users_saved") };
+  return { ok: true };
 }

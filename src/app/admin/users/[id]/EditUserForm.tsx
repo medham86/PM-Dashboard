@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { updateUserAction, type ActionResult } from "../actions";
 import { setUserDisabledAction, deleteUserAction, setUserPasswordAction } from "../user-actions";
@@ -31,6 +32,7 @@ export default function EditUserForm({
   isNfmCurrent?: boolean;
 }) {
   const t = useT();
+  const router = useRouter();
   const [state, setState] = useState<ActionResult>({ ok: true, message: "" });
   const [pending, startTransition] = useTransition();
   const [role, setRole] = useState(initialRole);
@@ -49,34 +51,71 @@ export default function EditUserForm({
     fd.set("updateAuditorRecords", updateAuditorRecords ? "on" : "");
     startTransition(async () => {
       const res = await updateUserAction({ ok: true, message: "" }, fd);
+      if (res.ok && res.done) {
+        router.replace(`/admin/users?done=${res.done}`);
+        return;
+      }
+      if (res.ok) {
+        router.replace("/admin/users?done=updated");
+        return;
+      }
       setState(res);
     });
   }
 
   async function onToggleDisabled() {
+    if (busy || pending) return;
     setBusy(true);
-    const res = await setUserDisabledAction(clerkUserId, !banned);
-    setBusy(false);
-    alert(res.ok ? res.message ?? t("users_saved") : res.message);
-    if (res.ok) window.location.reload();
+    try {
+      const res = await setUserDisabledAction(clerkUserId, !banned);
+      if (res && !res.ok) {
+        setState(res);
+        return;
+      }
+      router.replace(`/admin/users?done=${banned ? "enabled" : "disabled"}`);
+    } catch (e) {
+      console.error(e);
+      setState({ ok: false, message: t("save_failed") });
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function onDelete() {
+    if (busy || pending) return;
     if (!confirm(t("users_delete_confirm"))) return;
     setBusy(true);
-    const res = await deleteUserAction(clerkUserId);
-    setBusy(false);
-    if (res.ok) window.location.href = "/admin/users";
-    else alert(res.message);
+    try {
+      const res = await deleteUserAction(clerkUserId);
+      if (res && !res.ok) {
+        setState(res);
+        return;
+      }
+      router.replace("/admin/users?done=deleted");
+    } catch (e) {
+      console.error(e);
+      setState({ ok: false, message: t("save_failed") });
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function onSetPassword() {
-    if (!newPw) return;
+    if (!newPw || busy || pending) return;
     setBusy(true);
-    const res = await setUserPasswordAction(clerkUserId, newPw);
-    setBusy(false);
-    alert(res.ok ? t("users_saved") : res.message);
-    if (res.ok) setNewPw("");
+    try {
+      const res = await setUserPasswordAction(clerkUserId, newPw);
+      if (res && !res.ok) {
+        setState(res);
+        return;
+      }
+      router.replace("/admin/users?done=updated");
+    } catch (e) {
+      console.error(e);
+      setState({ ok: false, message: t("save_failed") });
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -143,11 +182,11 @@ export default function EditUserForm({
       </div>
 
       <div className="flex flex-wrap gap-2">
-        <button type="button" disabled={busy} onClick={onToggleDisabled} className="btn btn-ghost disabled:opacity-50">
-          {banned ? t("users_enable") : t("users_disable")}
+        <button type="button" disabled={busy || pending} onClick={onToggleDisabled} className="btn btn-ghost disabled:opacity-50">
+          {busy ? "…" : banned ? t("users_enable") : t("users_disable")}
         </button>
-        <button type="button" disabled={busy} onClick={onDelete} className="btn btn-ghost border-late text-late disabled:opacity-50">
-          {t("users_delete")}
+        <button type="button" disabled={busy || pending} onClick={onDelete} className="btn btn-ghost border-late text-late disabled:opacity-50">
+          {busy ? t("users_delete_loading") : t("users_delete")}
         </button>
       </div>
     </div>

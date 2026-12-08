@@ -1,13 +1,16 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { clerkClient } from "@clerk/nextjs/server";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { getT } from "@/lib/i18n/server";
 import SyncUsersButton from "./SyncUsersButton";
+import UsersBanner from "./UsersBanner";
 
 export const maxDuration = 60;
+export const dynamic = "force-dynamic";
 
-type Props = { searchParams: Promise<{ q?: string; page?: string }> };
+type Props = { searchParams: Promise<{ q?: string; page?: string; done?: string }> };
 
 export default async function UsersPage({ searchParams }: Props) {
   await requireAdmin();
@@ -69,6 +72,9 @@ export default async function UsersPage({ searchParams }: Props) {
 
   return (
     <div className="space-y-4">
+      <Suspense fallback={null}>
+        <UsersBanner />
+      </Suspense>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-extrabold">{t("users_title")}</h1>
         <div className="flex flex-wrap items-center gap-2">

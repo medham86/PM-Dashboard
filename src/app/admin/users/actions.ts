@@ -1,22 +1,19 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { Prisma } from "@prisma/client";
+import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { clerkClient } from "@clerk/nextjs/server";
 import { db, withDbRetry } from "@/lib/db";
 import { getViewerOrNull } from "@/lib/auth";
 import { getT } from "@/lib/i18n/server";
-import { displayNameOf } from "@/lib/auditors";
 import {
   upsertNfmAuditorFromClerk,
   setNfmAuditorInactiveByClerkId,
-  setNfmAuditorDeletedByClerkId,
   renameNfmAuditorByClerkId,
   updateRecordsByExactTokenReplace,
-  syncAllNfmFromClerk,
 } from "@/lib/auditors-sync";
 
-export type ActionResult = { ok: true; message?: string; data?: Record<string, unknown> } | { ok: false; message: string };
+export type ActionResult = { ok: true; message?: string; data?: Record<string, unknown>; done?: string } | { ok: false; message: string };
 
 const ROLES = ["admin", "nfm", "supervisor", "engineer"] as const;
 type Role = (typeof ROLES)[number];
@@ -214,7 +211,8 @@ export async function updateUserAction(_prev: ActionResult, formData: FormData):
   let existing;
   try {
     existing = await client.users.getUser(clerkUserId);
-  } catch {
+  } catch (e) {
+    if (isRedirectError(e)) throw e;
     return { ok: false, message: t("err_not_found") };
   }
 
@@ -274,6 +272,7 @@ export async function updateUserAction(_prev: ActionResult, formData: FormData):
       await client.users.updateUserMetadata(clerkUserId, { publicMetadata: merged });
     }
   } catch (e: unknown) {
+    if (isRedirectError(e)) throw e;
     const clerkErr = e as { errors?: { longMessage?: string; message?: string }[] };
     const longMsg = clerkErr?.errors?.[0]?.longMessage || clerkErr?.errors?.[0]?.message || "";
     console.error("updateUser Clerk error:", e);
@@ -345,6 +344,6 @@ export async function updateUserAction(_prev: ActionResult, formData: FormData):
   }
 
   revalidatePath("/admin/users");
-  if (auditorSyncFailed) return { ok: true, message: `${t("users_saved")} ${t("aud_sync_warn")}` };
-  return { ok: true, message: t("users_saved") };
+  if (auditorSyncFailed) return { ok: true, done: "updated_sync_failed", message: t("aud_sync_warn") };
+  return { ok: true, done: "updated", message: t("users_saved") };
 }

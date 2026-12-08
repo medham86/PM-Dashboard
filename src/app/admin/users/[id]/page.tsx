@@ -1,10 +1,12 @@
-import { notFound } from "next/navigation";
+import { redirect } from "next/navigation";
 import { clerkClient } from "@clerk/nextjs/server";
 import { normalizeRole, requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { getT } from "@/lib/i18n/server";
 import { nameKeyOf } from "@/lib/auditors";
 import EditUserForm from "./EditUserForm";
+
+export const dynamic = "force-dynamic";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -17,7 +19,7 @@ export default async function EditUserPage({ params }: Props) {
   try {
     user = await client.users.getUser(id);
   } catch {
-    notFound();
+    redirect("/admin/users?done=notfound");
   }
 
   const role = normalizeRole((user.publicMetadata as { role?: string } | undefined)?.role);
