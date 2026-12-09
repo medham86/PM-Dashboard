@@ -3,9 +3,16 @@ import { db } from "@/lib/db";
 import { canEditRecords, getViewer, workOrderScope } from "@/lib/auth";
 import { getT } from "@/lib/i18n/server";
 import { fmtDate } from "@/lib/labels";
-import { sitesWhere, type SitesParams } from "@/lib/sites-query";
+import {
+  sitesWhere,
+  type SitesParams,
+  getSortKey,
+  parseSortDir,
+  buildOrderBy,
+} from "@/lib/sites-query";
 import Filters from "@/components/Filters";
 import EditableCell from "@/components/EditableCell";
+import SortHeader from "@/components/SortHeader";
 
 const PAGE = 50;
 
@@ -19,10 +26,25 @@ export default async function Sites({ searchParams }: { searchParams: Promise<Si
   const fy = sp.fy ?? years[0]?.fiscalYear ?? "";
   const where = sitesWhere({ ...sp, fy }, scope);
 
-  const [rows, total, regions] = await Promise.all([
-    db.workOrder.findMany({ where, orderBy: { siteCode: "asc" }, skip: 0, take: PAGE, include: { site: true } }),
+  const sortKey = getSortKey(sp.sort);
+  const sortDir = parseSortDir(sp.dir);
+
+  const [rows, total, regions, subs, priorities] = await Promise.all([
+    db.workOrder.findMany({
+      where,
+      orderBy: sortKey === "code" || !sortKey ? buildOrderBy("code", sortDir) : buildOrderBy(sortKey, sortDir),
+      skip: 0,
+      take: PAGE,
+      include: { site: true },
+    }),
     db.workOrder.count({ where }),
     db.workOrder.groupBy({ by: ["nfmRegion"], where: { kind: "PM", fiscalYear: fy, AND: [scope] }, orderBy: { nfmRegion: "asc" } }),
+    db.workOrder.groupBy({ by: ["subRegion"], where: { kind: "PM", fiscalYear: fy, AND: [scope] }, orderBy: { subRegion: "asc" } }),
+    db.site.findMany({
+      where: { workOrders: { some: { kind: "PM", fiscalYear: fy, AND: [scope] } } },
+      select: { priority: true },
+      distinct: ["priority"],
+    }),
   ]);
 
   const pages = Math.max(1, Math.ceil(total / PAGE));
@@ -32,17 +54,26 @@ export default async function Sites({ searchParams }: { searchParams: Promise<Si
       ? rows
       : await db.workOrder.findMany({
           where,
-          orderBy: { siteCode: "asc" },
+          orderBy: sortKey === "code" || !sortKey ? buildOrderBy("code", sortDir) : buildOrderBy(sortKey, sortDir),
           skip: (page - 1) * PAGE,
           take: PAGE,
           include: { site: true },
         });
+
   const qs = (extra: Record<string, string> = {}) =>
-    new URLSearchParams({ fy, ...(sp.q && { q: sp.q }), ...(sp.region && { region: sp.region }), ...(sp.status && { status: sp.status }), ...extra }).toString();
-  const btnPrimary = "btn btn-primary";
-  const btnSecondary = "btn btn-secondary";
-  const btnGhost = "btn btn-ghost";
-  const th = "px-3 py-2.5 text-start font-semibold";
+    new URLSearchParams({
+      fy,
+      ...(sp.q && { q: sp.q }),
+      ...(sp.region && { region: sp.region }),
+      ...(sp.sub && { sub: sp.sub }),
+      ...(sp.priority && { priority: sp.priority }),
+      ...(sp.status && { status: sp.status }),
+      ...(sp.sort && { sort: sp.sort }),
+      ...(sp.dir && { dir: sp.dir }),
+      ...extra,
+    }).toString();
+
+  const priorityList = priorities.map((p) => p.priority).filter((v): v is string => Boolean(v)).sort((a, b) => a.localeCompare(b));
 
   return (
     <div className="space-y-4">
@@ -50,24 +81,38 @@ export default async function Sites({ searchParams }: { searchParams: Promise<Si
         <div className="flex items-center gap-3">
           <h1 className="text-xl font-extrabold">{t("sites_title")}</h1>
           {years.map((y) => (
-            <Link key={y.fiscalYear} href={`/dashboard/sites?fy=${y.fiscalYear}`}
+            <Link key={y.fiscalYear} href={`/dashboard/sites?${new URLSearchParams({ fy: y.fiscalYear, ...(sp.q && { q: sp.q }), ...(sp.region && { region: sp.region }), ...(sp.sub && { sub: sp.sub }), ...(sp.priority && { priority: sp.priority }), ...(sp.status && { status: sp.status }) }).toString()}`}
               className={`rounded-sm px-3 py-1 text-sm font-semibold ${y.fiscalYear === fy ? "bg-acc text-white" : "border border-line bg-card text-acc"}`}>{y.fiscalYear}</Link>
           ))}
         </div>
         <div className="flex flex-wrap gap-2">
-          {editor && <Link href="/dashboard/sites/new" className={btnPrimary}>+ {t("btn_add_site")}</Link>}
-          <a href={`/api/export?${qs()}`} className={btnSecondary}>{t("btn_export")}</a>
-          {viewer.role === "admin" && <a href={`/api/template?fy=${fy}`} className={btnGhost}>{t("btn_template")}</a>}
+          {editor && <Link href="/dashboard/sites/new" className="btn btn-primary">+ {t("btn_add_site")}</Link>}
+          <a href={`/api/export?${qs()}`} className="btn btn-secondary">{t("btn_export")}</a>
+          {viewer.role === "admin" && <a href={`/api/template?fy=${fy}`} className="btn btn-ghost">{t("btn_template")}</a>}
         </div>
       </div>
 
-      <Filters regions={regions.map((r) => r.nfmRegion)} />
+      <Filters
+        regions={regions.map((r) => r.nfmRegion)}
+        subRegions={subs.map((s) => s.subRegion)}
+        priorities={priorityList}
+      />
 
       <div className="overflow-x-auto rounded-lg border border-line bg-card shadow-sm">
         <table className="w-full whitespace-nowrap text-sm">
           <thead className="bg-bg/60 text-mut">
             <tr>
-              {(["col_code", "col_region", "col_sub", "col_priority", "col_power", "col_planned", "col_l1", "col_pmqi", "col_pkg", "col_status", "col_review"] as const).map((k) => <th key={k} className={th}>{t(k)}</th>)}
+              <SortHeader label={t("col_code")} sortKey="code" />
+              <SortHeader label={t("col_region")} sortKey="region" />
+              <SortHeader label={t("col_sub")} sortKey="sub" />
+              <SortHeader label={t("col_priority")} sortKey="priority" />
+              <SortHeader label={t("col_power")} sortKey="power" />
+              <SortHeader label={t("col_planned")} sortKey="planned" />
+              <SortHeader label={t("col_l1")} sortKey="l1" />
+              <SortHeader label={t("col_pmqi")} sortKey="pmqi" />
+              <SortHeader label={t("col_pkg")} sortKey="pkg" />
+              <SortHeader label={t("col_status")} sortKey="status" />
+              <th className="px-3 py-2.5 text-start font-semibold">{t("col_review")}</th>
             </tr>
           </thead>
           <tbody>
@@ -78,16 +123,16 @@ export default async function Sites({ searchParams }: { searchParams: Promise<Si
                   <td className="px-3 py-2 font-bold"><Link href={`/dashboard/history?code=${encodeURIComponent(r.siteCode)}`} className="text-acc hover:underline">{r.siteCode}</Link></td>
                   <td className="px-3 py-2">{r.nfmRegion}</td>
                   <td className="px-3 py-2">{r.subRegion}</td>
-                  <td className="px-3 py-2">{r.site.priority ?? "—"}</td>
-                  <td className="px-3 py-2">{r.site.powerType ?? "—"}</td>
-                  <td className="px-3 py-2 tabular-nums">{r.plannedMonth ? r.plannedMonth.toISOString().slice(0, 7) : "—"}</td>
+                  <td className="px-3 py-2">{r.site.priority ?? "-"}</td>
+                  <td className="px-3 py-2">{r.site.powerType ?? "-"}</td>
+                  <td className="px-3 py-2 tabular-nums">{r.plannedMonth ? r.plannedMonth.toISOString().slice(0, 7) : "-"}</td>
                   <td className="px-3 py-2 tabular-nums">{r.l1VisitMode === "OFFICE_AUDIT" ? t("audit_office") : fmtDate(r.l1VisitDate)}</td>
-                  <td className="px-3 py-2 tabular-nums">{r.pmQi != null ? `${r.pmQi}%` : "—"}</td>
+                  <td className="px-3 py-2 tabular-nums">{r.pmQi != null ? `${r.pmQi}%` : "-"}</td>
                   <td className="px-3 py-2"><EditableCell id={r.id} field="packageStatus" value={r.packageStatus} canEdit={editor} /></td>
                   <td className="px-3 py-2"><EditableCell id={r.id} field="finalStatus" value={r.finalStatus} canEdit={editor} /></td>
                   <td className="px-3 py-2">
                     <Link href={`/dashboard/sites/${r.id}`} className="text-acc hover:underline">{t("col_review")}</Link>
-                    {hasNote && <span className="ms-1 text-xs text-plan" title="Notes">●</span>}
+                    {hasNote && <span className="ms-1 text-xs text-plan" title="Notes">*</span>}
                   </td>
                 </tr>
               );
