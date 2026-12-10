@@ -17,7 +17,7 @@ export function Kpi({ label, value, sub, color, pct }: { label: string; value: R
     <div className="relative overflow-hidden rounded-lg border border-line bg-card p-4 shadow-sm">
       <div className="absolute inset-x-0 top-0 h-1 rounded-t-lg" style={{ background: color }} />
       <p className="text-xs font-semibold text-mut">{label}</p>
-      <p className="mt-1 text-[28px] font-extrabold tabular-nums leading-tight">{value}</p>
+      <p className="mt-1 text-[20px] font-extrabold tabular-nums leading-tight">{value}</p>
       {pct != null && (
         <div className="mt-2 h-1.5 overflow-hidden rounded-sm bg-bg">
           <div className="h-full rounded-sm" style={{ width: `${Math.min(100, pct)}%`, background: color }} />

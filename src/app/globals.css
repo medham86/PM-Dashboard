@@ -3,6 +3,11 @@
 :root {
   --bg: #eef3f6; --card: #fff; --ink: #14252e; --mut: #5d7280; --line: #d6e0e6;
   --acc: #0f6e8c; --ok: #1d9e75; --run: #378add; --late: #d6453d; --plan: #b9822b; --none: #8a9aa5;
+  --pill-ok: #188663;
+  --pill-run: #3079c2;
+  --pill-late: #d3443c;
+  --pill-plan: #9b6d24;
+  --pill-none: #6b7880;
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 8px;
@@ -21,7 +26,7 @@
   --radius-lg: var(--radius-lg);
 }
 
-body { background: var(--bg); color: var(--ink); font-family: var(--font-cairo), Tahoma, Arial, sans-serif; line-height: 1.6; }
+body { background: var(--bg); color: var(--ink); font-family: "Cairo", Tahoma, Arial, sans-serif; line-height: 1.6; }
 :focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 
 @layer components {

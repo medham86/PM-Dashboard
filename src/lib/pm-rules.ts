@@ -2,7 +2,10 @@
 export interface Rule { priority?: string; siteClass?: string; months: number }
 
 export const RULES: Rule[] = [
-  { priority: "P1", siteClass: "HC", months: 4 }, // P1 high-capacity sites: every 4 months
+  { priority: "P1", months: 4 },
+  { priority: "P2", months: 6 },
+  { priority: "P3", months: 12 },
+  { priority: "P4", months: 12 },
 ];
 // Used when no rule matches. 6 months is inferred from the sheet (Oct -> Apr -> Oct); change if your policy differs.
 export const DEFAULT_MONTHS = 6;

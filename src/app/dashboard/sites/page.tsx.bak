@@ -1,0 +1,190 @@
+import Link from "next/link";
+import { db } from "@/lib/db";
+import { canEditRecords, getViewer, workOrderScope } from "@/lib/auth";
+import { getT } from "@/lib/i18n/server";
+import { fmtDate } from "@/lib/labels";
+import {
+  sitesWhere,
+  type SitesParams,
+  getSortKey,
+  parseSortDir,
+  buildOrderBy,
+} from "@/lib/sites-query";
+import Filters from "@/components/Filters";
+import EditableCell from "@/components/EditableCell";
+import SortHeader from "@/components/SortHeader";
+import RowsPerPageSelect from "@/components/RowsPerPageSelect";
+
+const DEFAULT_PER = 10;
+const PER_OPTIONS = [10, 25, 50, 100];
+
+export default async function Sites({ searchParams }: { searchParams: Promise<SitesParams & { page?: string }> }) {
+  const sp = await searchParams;
+  const viewer = await getViewer();
+  const { t } = await getT();
+  const scope = await workOrderScope(viewer);
+  const editor = canEditRecords(viewer);
+  const years = await db.workOrder.groupBy({ by: ["fiscalYear"], where: { kind: "PM", AND: [scope] }, orderBy: { fiscalYear: "desc" } });
+  const fy = sp.fy ?? years[0]?.fiscalYear ?? "";
+  const where = sitesWhere({ ...sp, fy }, scope);
+
+  const sortKey = getSortKey(sp.sort);
+  const sortDir = parseSortDir(sp.dir);
+  const perRaw = Number((sp as Record<string, string>).per);
+  const per = PER_OPTIONS.includes(perRaw) ? perRaw : DEFAULT_PER;
+
+  const orderBy = sortKey === "code" || !sortKey ? buildOrderBy("code", sortDir) : buildOrderBy(sortKey, sortDir);
+
+  const [total, regions, subs, priorities] = await Promise.all([
+    db.workOrder.count({ where }),
+    db.workOrder.groupBy({ by: ["nfmRegion"], where: { kind: "PM", fiscalYear: fy, AND: [scope] }, orderBy: { nfmRegion: "asc" } }),
+    db.workOrder.groupBy({ by: ["subRegion"], where: { kind: "PM", fiscalYear: fy, AND: [scope] }, orderBy: { subRegion: "asc" } }),
+    db.site.findMany({
+      where: { workOrders: { some: { kind: "PM", fiscalYear: fy, AND: [scope] } } },
+      select: { priority: true },
+      distinct: ["priority"],
+    }),
+  ]);
+
+  const pages = Math.max(1, Math.ceil(total / per));
+  const page = Math.min(Math.max(1, Number(sp.page) || 1), pages);
+  const rowsFinal = await db.workOrder.findMany({
+    where,
+    orderBy,
+    skip: (page - 1) * per,
+    take: per,
+    include: { site: true },
+  });
+
+  const qs = (extra: Record<string, string> = {}) =>
+    new URLSearchParams({
+      fy,
+      ...(sp.q && { q: sp.q }),
+      ...(sp.region && { region: sp.region }),
+      ...(sp.sub && { sub: sp.sub }),
+      ...(sp.priority && { priority: sp.priority }),
+      ...(sp.status && { status: sp.status }),
+      ...(sp.sort && { sort: sp.sort }),
+      ...(sp.dir && { dir: sp.dir }),
+      ...(String(per) !== String(DEFAULT_PER) && { per: String(per) }),
+      ...extra,
+    }).toString();
+
+  const priorityList = priorities.map((p) => p.priority).filter((v): v is string => Boolean(v)).sort((a, b) => a.localeCompare(b));
+  const from = total === 0 ? 0 : (page - 1) * per + 1;
+  const to = Math.min(page * per, total);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <h1 className="text-xl font-extrabold">{t("sites_title")}</h1>
+          {years.map((y) => (
+            <Link
+              key={y.fiscalYear}
+              href={`/dashboard/sites?${new URLSearchParams({ fy: y.fiscalYear, ...(sp.q && { q: sp.q }), ...(sp.region && { region: sp.region }), ...(sp.sub && { sub: sp.sub }), ...(sp.priority && { priority: sp.priority }), ...(sp.status && { status: sp.status }) }).toString()}`}
+              className={`rounded-sm px-3 py-1 text-sm font-semibold ${y.fiscalYear === fy ? "bg-acc text-white" : "border border-line bg-card text-acc"}`}
+            >
+              {y.fiscalYear}
+            </Link>
+          ))}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {editor && <Link href="/dashboard/sites/new" className="btn btn-primary">+ {t("btn_add_site")}</Link>}
+          {viewer.role === "admin" && <a href={`/api/template?fy=${fy}`} className="btn btn-ghost">{t("btn_template")}</a>}
+        </div>
+      </div>
+
+      <Filters
+        regions={regions.map((r) => r.nfmRegion)}
+        subRegions={subs.map((s) => s.subRegion)}
+        priorities={priorityList}
+      />
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="text-sm text-muted text-slate-300">
+          {t("showing", { n: total, p: page, pages })}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <a href={`/api/export?${qs()}`} className="btn btn-secondary">Export CSV</a>
+          <label className="flex items-center gap-2 text-sm text-slate-300">
+            Rows per page
+            <RowsPerPageSelect per={per} options={PER_OPTIONS} />
+          </label>
+        </div>
+      </div>
+
+      <div className="w-full max-w-none overflow-x-auto rounded-lg border border-[#334155] bg-[#0f172a] shadow-sm">
+        <table className="w-full min-w-[1100px] text-sm text-slate-200">
+          <thead className="bg-[#1e293b] text-slate-300">
+            <tr>
+              <SortHeader label={t("col_code")} sortKey="code" />
+              <SortHeader label={t("col_region")} sortKey="region" />
+              <SortHeader label={t("col_sub")} sortKey="sub" />
+              <SortHeader label={t("col_priority")} sortKey="priority" />
+              <SortHeader label={t("col_power")} sortKey="power" />
+              <SortHeader label={t("col_planned")} sortKey="planned" />
+              <SortHeader label={t("col_l1")} sortKey="l1" />
+              <SortHeader label={t("col_pmqi")} sortKey="pmqi" />
+              <SortHeader label={t("col_pkg")} sortKey="pkg" />
+              <SortHeader label={t("col_status")} sortKey="status" />
+              <th className="px-3 py-2.5 text-start font-semibold">{t("col_review")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rowsFinal.map((r) => {
+              const hasNote = Boolean(r.pkgIssueDetails || r.nfmSnag);
+              return (
+                <tr key={r.id} className="border-t border-[#334155] hover:bg-[#1e293b]/60">
+                  <td className="px-3 py-2 font-bold"><Link href={`/dashboard/history?code=${encodeURIComponent(r.siteCode)}`} className="text-sky-300 hover:underline">{r.siteCode}</Link></td>
+                  <td className="px-3 py-2">{r.nfmRegion}</td>
+                  <td className="px-3 py-2">{r.subRegion}</td>
+                  <td className="px-3 py-2">{r.site.priority ?? "-"}</td>
+                  <td className="px-3 py-2">{r.site.powerType ?? "-"}</td>
+                  <td className="px-3 py-2 tabular-nums">{r.plannedMonth ? r.plannedMonth.toISOString().slice(0, 7) : "-"}</td>
+                  <td className="px-3 py-2 tabular-nums">{r.l1VisitMode === "OFFICE_AUDIT" ? t("audit_office") : fmtDate(r.l1VisitDate)}</td>
+                  <td className="px-3 py-2 tabular-nums">{r.pmQi != null ? `${r.pmQi}%` : "-"}</td>
+                  <td className="px-3 py-2"><EditableCell id={r.id} field="packageStatus" value={r.packageStatus} canEdit={editor} /></td>
+                  <td className="px-3 py-2"><EditableCell id={r.id} field="finalStatus" value={r.finalStatus} canEdit={editor} /></td>
+                  <td className="px-3 py-2">
+                    <Link href={`/dashboard/sites/${r.id}`} className="text-sky-300 hover:underline">{t("col_review")}</Link>
+                    {hasNote && <span className="ms-1 text-xs text-amber-300" title="Notes">*</span>}
+                  </td>
+                </tr>
+              );
+            })}
+            {!rowsFinal.length && <tr><td colSpan={11} className="px-3 py-8 text-center text-slate-400">{t("no_results")}</td></tr>}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-slate-300">
+        <span>Showing {from}–{to} of {total} sites — page {page} of {pages}</span>
+        <span className="flex items-center gap-2">
+          {page > 1 ? <Link className="btn btn-ghost h-9 px-3" href={`/dashboard/sites?${qs({ page: String(page - 1) })}`}>{t("prev")}</Link> : <span className="btn btn-ghost h-9 px-3 opacity-50 pointer-events-none">{t("prev")}</span>}
+          <span className="flex items-center gap-1">
+            {Array.from({ length: Math.min(pages, 5) }, (_, i) => {
+              const pNum = i + 1;
+              return (
+                <Link
+                  key={pNum}
+                  href={`/dashboard/sites?${qs({ page: String(pNum) })}`}
+                  className={`inline-flex h-9 w-9 items-center justify-center rounded-md border text-sm font-semibold ${pNum === page ? "border-sky-400 bg-sky-500/20 text-sky-200" : "border-[#334155] bg-[#1e293b] text-slate-200 hover:bg-[#334155]/60"}`}
+                >
+                  {pNum}
+                </Link>
+              );
+            })}
+            {pages > 5 && <span className="px-1 text-slate-400">…</span>}
+          </span>
+          {page < pages ? <Link className="btn btn-ghost h-9 px-3" href={`/dashboard/sites?${qs({ page: String(page + 1) })}`}>{t("next")}</Link> : <span className="btn btn-ghost h-9 px-3 opacity-50 pointer-events-none">{t("next")}</span>}
+        </span>
+        <label className="flex items-center gap-2 text-slate-300">
+          Rows per page
+          <RowsPerPageSelect per={per} options={PER_OPTIONS} />
+        </label>
+      </div>
+    </div>
+  );
+}
+

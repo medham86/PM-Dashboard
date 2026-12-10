@@ -11,6 +11,8 @@ export type SitesParams = {
   sort?: string;
   dir?: string;
   page?: string;
+  per?: string;
+  size?: string;
 };
 
 /** Shared by the sites page and the Excel export so they always agree. */
@@ -53,6 +55,12 @@ export type SortKey =
 
 export function parseSortDir(dir: string | undefined): "asc" | "desc" {
   return dir === "desc" ? "desc" : "asc";
+}
+
+export function parseSize(raw: string | undefined, fallback = 25): number {
+  const n = Number(raw);
+  if (n === 10 || n === 25 || n === 50 || n === 100) return n;
+  return fallback;
 }
 
 const FINAL_STATUS_ORDER: Record<string, number> = {

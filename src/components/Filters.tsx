@@ -5,7 +5,6 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useT } from "@/lib/i18n/client";
 import { STATUS_KEYS, statusKey } from "@/lib/labels";
 
-/** Search-as-you-type + instant filters. Everything lives in the URL so links are shareable. */
 export default function Filters({
   regions,
   subRegions,
@@ -40,10 +39,7 @@ export default function Filters({
   const hasActive = activeCount > 0;
 
   useEffect(() => {
-    setQ((prev) => {
-      if (prev === qParam) return prev;
-      return qParam;
-    });
+    setQ((prev) => (prev === qParam ? prev : qParam));
   }, [qParam]);
 
   useEffect(() => {
@@ -146,54 +142,63 @@ export default function Filters({
               }
             }}
             placeholder={t("search_ph")}
+            aria-label={t("search_ph")}
             autoComplete="off"
             className="input h-9 w-full min-w-0"
           />
         </div>
-        <div className="flex flex-wrap items-end gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <div className="grid min-w-0 flex-1 grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
-            <label className="block min-w-0">
-              <span className="mb-1 block text-xs text-mut">{t("col_region")}</span>
-              <select className="select h-9 w-full min-w-0" value={regionParam} onChange={(e) => push({ region: e.target.value, sub: "" })}>
-                <option value="">{t("all_regions")}</option>
-                {regions.map((r) => (
-                  <option key={r}>{r}</option>
-                ))}
-              </select>
-            </label>
-            <label className="block min-w-0">
-              <span className="mb-1 block text-xs text-mut">{t("col_sub")}</span>
-              <select className="select h-9 w-full min-w-0" value={subParam} onChange={(e) => push({ sub: e.target.value })}>
-                <option value="">{t("all_subs")}</option>
-                {subRegions.map((s) => (
-                  <option key={s}>{s}</option>
-                ))}
-              </select>
-            </label>
-            <label className="block min-w-0">
-              <span className="mb-1 block text-xs text-mut">{t("col_priority")}</span>
-              <select className="select h-9 w-full min-w-0" value={priorityParam} onChange={(e) => push({ priority: e.target.value })}>
-                <option value="">{t("all_priorities")}</option>
-                {priorities.map((pr) => (
-                  <option key={pr}>{pr}</option>
-                ))}
-                <option value="NONE">{t("status_NONE")}</option>
-              </select>
-            </label>
-            <label className="block min-w-0">
-              <span className="mb-1 block text-xs text-mut">{t("col_status")}</span>
-              <select className="select h-9 w-full min-w-0" value={statusParam} onChange={(e) => push({ status: e.target.value })}>
-                <option value="">{t("all_statuses")}</option>
-                {STATUS_KEYS.map((k) => (
-                  <option key={k} value={k}>{t(statusKey(k))}</option>
-                ))}
-                <option value="NONE">{t("status_NONE")}</option>
-              </select>
-            </label>
+            <select
+              className="select h-9 w-full min-w-0"
+              value={regionParam}
+              onChange={(e) => push({ region: e.target.value, sub: "" })}
+              aria-label={t("col_region")}
+            >
+              <option value="">{t("all_regions")}</option>
+              {regions.map((r) => (
+                <option key={r}>{r}</option>
+              ))}
+            </select>
+            <select
+              className="select h-9 w-full min-w-0"
+              value={subParam}
+              onChange={(e) => push({ sub: e.target.value })}
+              aria-label={t("col_sub")}
+            >
+              <option value="">{t("all_subs")}</option>
+              {subRegions.map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </select>
+            <select
+              className="select h-9 w-full min-w-0"
+              value={priorityParam}
+              onChange={(e) => push({ priority: e.target.value })}
+              aria-label={t("col_priority")}
+            >
+              <option value="">{t("all_priorities")}</option>
+              {priorities.map((pr) => (
+                <option key={pr}>{pr}</option>
+              ))}
+              <option value="NONE">{t("status_NONE")}</option>
+            </select>
+            <select
+              className="select h-9 w-full min-w-0"
+              value={statusParam}
+              onChange={(e) => push({ status: e.target.value })}
+              aria-label={t("col_status")}
+            >
+              <option value="">{t("all_statuses")}</option>
+              {STATUS_KEYS.map((k) => (
+                <option key={k} value={k}>{t(statusKey(k))}</option>
+              ))}
+              <option value="NONE">{t("status_NONE")}</option>
+            </select>
           </div>
           {hasActive ? (
             <button type="button" className="btn btn-ghost h-9 shrink-0" onClick={clearAll} aria-label={t("clear_filters_n", { n: activeCount })}>
-              <span aria-hidden="true" className="me-1">×</span>
+              <span aria-hidden="true" className="me-1">−</span>
               {t("clear_filters_n", { n: activeCount })}
             </button>
           ) : null}
@@ -210,7 +215,7 @@ export default function Filters({
                 aria-label={`${t("clear_filters")}: ${c.label}`}
                 onClick={() => removeChip(c.key)}
               >
-                ×
+                −
               </button>
             </span>
           ))}
