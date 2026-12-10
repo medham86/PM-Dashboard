@@ -1,6 +1,9 @@
-import { parseNotes } from "../src/lib/notes";
+import { parseNotes, splitLongNoteToList } from "../src/lib/notes";
 
 type TestCase = { name: string; input: string; assert: (out: ReturnType<typeof parseNotes>) => string | null };
+
+const longComma =
+  "cables need arrange on tray ,cables need arrange on tower,A/C ODU cables bad isolation with shelter roxtec,cow eye broken and not working,shelter area need cleanup from in and outside.TN missing dummies,missing duct above door ,power cable door earth not connected,MDB cover not installed,bad installation for humdaity sensor and its cables need arrange on ladder,cables behind TX rack need arrange";
 
 const cases: TestCase[] = [
   {
@@ -38,7 +41,7 @@ const cases: TestCase[] = [
     },
   },
   {
-    name: '& split case',
+    name: "& split case",
     input: "1-RSL not matched with SF6. & 2-Cleaning video missing.",
     assert: (out) => {
       if (out.items.length !== 2) return `expected 2, got ${out.items.length}`;
@@ -65,12 +68,12 @@ const cases: TestCase[] = [
     },
   },
   {
-    name: '3-4 PSU dummy missing',
+    name: "3-4 PSU dummy missing",
     input: "3-4 PSU dummy missing.",
     assert: (out) => {
       if (out.items.length !== 1) return `expected 1, got ${out.items.length}`;
       if (out.items[0].n !== 3) return `expected n 3, got ${out.items[0].n}`;
-      if (!out.items[0].text.includes("4 PSU")) return `expected text to contain "4 PSU", got "${out.items[0].text}"`;
+      if (!out.items[0].text.includes("4 PSU")) return `expected text to contain \"4 PSU\", got \"${out.items[0].text}\"`;
       return null;
     },
   },
@@ -91,6 +94,48 @@ const cases: TestCase[] = [
       if (!out.items[0].text.includes("<tag>") || !out.items[0].text.includes("&") || !out.items[0].text.includes('"ok"')) {
         return `text not preserved: ${out.items[0].text}`;
       }
+      return null;
+    },
+  },
+  {
+    name: "long comma list stays one item by parseNotes, splits to 11 by splitLongNoteToList",
+    input: longComma,
+    assert: (out) => {
+      if (out.items.length !== 1) return `expected parseNotes to keep 1 item, got ${out.items.length}`;
+      const parts = splitLongNoteToList(longComma);
+      if (!parts) return "expected splitLongNoteToList to return parts";
+      if (parts.length !== 11) return `expected 11 parts, got ${parts.length}`;
+      if (!parts.some((p) => p.includes("A/C"))) return "expected A/C to be preserved in parts";
+      const joined = parts.join(" | ");
+      if (!joined.includes("outside") || !joined.includes("TN missing dummies")) {
+        return "expected split around 'outside.TN' into outside... and TN missing dummies";
+      }
+      return null;
+    },
+  },
+  {
+    name: "400 char string without spaces",
+    input: "A".repeat(400),
+    assert: (out) => {
+      if (out.items.length !== 1) return `expected 1, got ${out.items.length}`;
+      const parts = splitLongNoteToList("A".repeat(400));
+      if (parts !== null) return "expected null for no separators/spaces case";
+      return null;
+    },
+  },
+  {
+    name: "arabic long text",
+    input: "نص طويل بالعربية بدون فواصل كافية للتقسيم لكن يجب أن يبقى كما هو إذا لم تتحقق الشروط",
+    assert: (out) => {
+      if (out.items.length !== 1) return `expected 1, got ${out.items.length}`;
+      return null;
+    },
+  },
+  {
+    name: "empty string",
+    input: "",
+    assert: (out) => {
+      if (out.items.length !== 0) return `expected 0, got ${out.items.length}`;
       return null;
     },
   },

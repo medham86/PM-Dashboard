@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { parseNotes } from "@/lib/notes";
+import { parseNotes, splitLongNoteToList } from "@/lib/notes";
 import { splitAuditors } from "@/lib/auditors";
 import { useT } from "@/lib/i18n/client";
 
@@ -65,22 +65,41 @@ function ItemsList({ text, emptyLabel }: { text: string; emptyLabel: string }) {
   const t = useT();
   const { items } = parseNotes(text);
   const [showAll, setShowAll] = useState(false);
+  const [asList, setAsList] = useState(false);
   if (!items.length) {
     return <p className="px-3 py-3 text-sm text-muted">{emptyLabel}</p>;
   }
-  const visible = showAll ? items : items.slice(0, 6);
+  // Optional split for single long unstructured note
+  const canSplit = items.length === 1 && !items[0].category && !items[0].n;
+  const splitParts = canSplit ? splitLongNoteToList(items[0].text) : null;
+  const useSplit = canSplit && splitParts && asList;
+  const displayItems = useSplit
+    ? splitParts!.map((txt, i) => ({ n: i + 1, text: txt, critical: false as const, category: undefined as string | undefined }))
+    : items;
+  const visible = showAll ? displayItems : displayItems.slice(0, 6);
   return (
-    <div>
-      <ol className="divide-y divide-[var(--line)]">
+    <div className="min-w-0">
+      {canSplit && splitParts ? (
+        <div className="px-3 pt-2">
+          <button
+            type="button"
+            className="text-xs font-semibold text-[var(--acc)] underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acc)]"
+            onClick={() => setAsList((v) => !v)}
+          >
+            {asList ? t("rn_show_as_paragraph") : t("rn_show_as_list")}
+          </button>
+        </div>
+      ) : null}
+      <ol className="min-w-0 divide-y divide-[var(--line)]">
         {visible.map((it, idx) => (
           <li
             key={idx}
-            className={`flex gap-3 px-3 py-2.5 text-[14px] leading-[1.7] text-ink ${it.critical ? "bg-[color-mix(in_srgb,var(--late)_10%,transparent)] border-s-[3px] border-s-[var(--late)] ps-2.5" : ""}`}
+            className={`flex min-w-0 gap-3 px-3 py-2.5 text-[14px] leading-[1.7] text-ink ${it.critical ? "bg-[color-mix(in_srgb,var(--late)_10%,transparent)] border-s-[3px] border-s-[var(--late)] ps-2.5" : ""}`}
           >
             <span className="mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--ink)_8%,transparent)] text-xs font-semibold text-ink">
               {it.n ?? idx + 1}
             </span>
-            <span className="min-w-0 flex-1">
+            <span className="min-w-0 flex-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
               {it.category ? (
                 <span className="me-2 inline-flex rounded-sm border border-line bg-[color-mix(in_srgb,var(--ink)_6%,transparent)] px-1.5 py-0.5 text-xs text-muted">{it.category}</span>
               ) : null}
@@ -94,14 +113,14 @@ function ItemsList({ text, emptyLabel }: { text: string; emptyLabel: string }) {
           </li>
         ))}
       </ol>
-      {items.length > 6 ? (
+      {displayItems.length > 6 ? (
         <div className="px-3 py-2">
           <button
             type="button"
             className="text-sm font-semibold text-[var(--acc)] underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acc)]"
             onClick={() => setShowAll((v) => !v)}
           >
-            {showAll ? t("rn_show_less") : t("rn_show_all", { n: items.length })}
+            {showAll ? t("rn_show_less") : t("rn_show_all", { n: displayItems.length })}
           </button>
         </div>
       ) : null}

@@ -16,7 +16,6 @@ function isCritical(text: string): boolean {
 }
 
 function splitJoined(line: string): string[] {
-  // only split if it looks like enumerated items joined (e.g. "1- ... & 2- ...")
   if (/\d\s*[-.)–:]/.test(line) && /\s&\s|\s;\s|\s\/\s/.test(line)) {
     const parts = line.split(/\s*(?:&|;|\/)\s+/).map((s) => s.trim()).filter(Boolean);
     if (parts.length > 1 && parts.every((p) => /^\d{1,3}\s*[-.)–:]/.test(p))) return parts;
@@ -41,6 +40,54 @@ function parseNumbered(line: string): { n: number; text: string } | null {
   const text = m[2].trim();
   if (!text) return null;
   return { n, text };
+}
+
+export function splitLongNoteToList(text: string): string[] | null {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  if (trimmed.length <= 120) return null;
+  // do not split if it already looks numbered/listed
+  if (/^\s*\d{1,3}\s*[-.)–:]/.test(trimmed)) return null;
+  const parts: string[] = [];
+  let cur = "";
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i];
+    if (ch === "," || ch === ";") {
+      const piece = cur.trim();
+      if (piece) parts.push(piece);
+      cur = "";
+      continue;
+    }
+    if (ch === ".") {
+      const next = trimmed[i + 1];
+      // split if next is letter (handles "outside.TN") or space + letter
+      if (next && /[A-Za-z\u0600-\u06FF]/.test(next)) {
+        cur += ".";
+        const piece = cur.trim();
+        if (piece) parts.push(piece);
+        cur = "";
+        continue;
+      }
+      if (next === " " && trimmed[i + 2] && /[A-Za-z\u0600-\u06FF]/.test(trimmed[i + 2])) {
+        cur += ".";
+        const piece = cur.trim();
+        if (piece) parts.push(piece);
+        cur = "";
+        i++; // skip space
+        continue;
+      }
+    }
+    cur += ch;
+  }
+  const last = cur.trim();
+  if (last) parts.push(last);
+  if (parts.length < 2) return null;
+  // require at least 3 separators worth of splits in effect? check count roughly
+  const sepsCount = (trimmed.match(/[,;]/g) || []).length + (trimmed.match(/\.(?=[A-Za-z\u0600-\u06FF])/g) || []).length;
+  if (sepsCount < 3) return null;
+  const good = parts.filter((p) => p.length >= 2);
+  if (good.length < 2) return null;
+  return good;
 }
 
 export function parseNotes(text: string): ParsedNotes {
