@@ -154,12 +154,14 @@ export default function ReviewForm({
       </div>
 
       <label className="block text-sm">
-        <span className="mb-1 flex items-center justify-between gap-2 font-semibold text-ink"><span>{t("review_issue")}</span><span className="text-xs font-normal text-mut">{(initial.pkgIssueDetails ?? "").length}/5000</span></span>
-        <textarea name="pkgIssueDetails" defaultValue={initial.pkgIssueDetails ?? ""} rows={5} maxLength={5000} className="input w-full" style={{ height: "auto" }} />
+        <span className="mb-1 flex items-center justify-between gap-2 font-semibold text-ink"><span>{t("review_issue")}</span><span className="text-xs font-normal text-muted">{(initial.pkgIssueDetails ?? "").length}/5000</span></span>
+        <textarea name="pkgIssueDetails" defaultValue={initial.pkgIssueDetails ?? ""} rows={5} maxLength={5000} className="input w-full font-[inherit] leading-[1.7]" style={{ height: "auto", minHeight: "9rem", resize: "vertical" }} />
+        <span className="mt-1 block text-xs text-muted">{t("rn_item_count", { n: (initial.pkgIssueDetails ?? "").split(/\r?\n/).filter((l) => l.trim()).length })}</span>
       </label>
       <label className="block text-sm">
-        <span className="mb-1 flex items-center justify-between gap-2 font-semibold text-ink"><span>{t("review_snag")}</span><span className="text-xs font-normal text-mut">{(initial.nfmSnag ?? "").length}/5000</span></span>
-        <textarea name="nfmSnag" defaultValue={initial.nfmSnag ?? ""} rows={6} maxLength={5000} className="input w-full" style={{ height: "auto" }} />
+        <span className="mb-1 flex items-center justify-between gap-2 font-semibold text-ink"><span>{t("review_snag")}</span><span className="text-xs font-normal text-muted">{(initial.nfmSnag ?? "").length}/5000</span></span>
+        <textarea name="nfmSnag" defaultValue={initial.nfmSnag ?? ""} rows={6} maxLength={5000} className="input w-full font-[inherit] leading-[1.7]" style={{ height: "auto", minHeight: "9rem", resize: "vertical" }} />
+        <span className="mt-1 block text-xs text-muted">{t("rn_item_count", { n: (initial.nfmSnag ?? "").split(/\r?\n/).filter((l) => l.trim()).length })}</span>
       </label>
       {err && <p className="rounded-md border border-late p-3 text-sm font-semibold text-late">{err}</p>}
       {msg && <p className="rounded-md border border-ok p-3 text-sm font-semibold text-ok">{msg}</p>}

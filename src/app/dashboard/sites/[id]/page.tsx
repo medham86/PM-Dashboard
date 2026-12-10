@@ -6,6 +6,7 @@ import { getT } from "@/lib/i18n/server";
 import { fmtDate } from "@/lib/labels";
 import { splitAuditors, computeAllowed } from "@/lib/auditors";
 import ReviewForm from "./ReviewForm";
+import ReviewNotes from "@/components/ReviewNotes";
 
 export default async function SiteReviewPage({ params }: { params: Promise<{ id: string }> }) {
   const { id: idStr } = await params;
@@ -67,11 +68,9 @@ export default async function SiteReviewPage({ params }: { params: Promise<{ id:
             isAdmin={v.role === "admin"}
           />
         ) : (
-          <div className="space-y-3 text-sm">
-            <p><span className="text-mut">{t("col_pmqi")}:</span> <span className="font-semibold tabular-nums">{wo.pmQi != null ? `${wo.pmQi}%` : "—"}</span></p>
-            <p><span className="text-mut">{t("review_auditor")}:</span> <span className="font-semibold" dir="auto">{wo.nfmAuditor || "—"}</span></p>
-            <div><p className="text-mut">{t("review_issue")}</p><pre className="mt-1 whitespace-pre-wrap text-ink">{wo.pkgIssueDetails || "—"}</pre></div>
-            <div><p className="text-mut">{t("review_snag")}</p><pre className="mt-1 whitespace-pre-wrap text-ink">{wo.nfmSnag || "—"}</pre></div>
+          <div className="space-y-3">
+            <p className="text-sm"><span className="text-muted">{t("col_pmqi")}:</span> <span className="font-semibold tabular-nums">{wo.pmQi != null ? `${wo.pmQi}%` : "—"}</span></p>
+            <ReviewNotes auditor={wo.nfmAuditor} pkgIssue={wo.pkgIssueDetails} snag={wo.nfmSnag} defaultOpen />
           </div>
         )}
       </div>

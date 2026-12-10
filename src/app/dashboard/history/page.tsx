@@ -11,6 +11,7 @@ import { avgGapMonths, doneDates, pendingPlanned, statusEvents } from "@/lib/sit
 import { Kpi, Panel } from "@/components/charts";
 import SiteSearch from "@/components/SiteSearch";
 import Timeline, { type TLEvent } from "@/components/Timeline";
+import ReviewNotes from "@/components/ReviewNotes";
 
 const STATE_COLOR = { overdue: "var(--late)", soon: "var(--plan)", ok: "var(--ok)", none: "var(--none)" } as const;
 
@@ -155,37 +156,36 @@ export default async function History({ searchParams }: { searchParams: Promise<
               </thead>
               <tbody>
                 {[...wos].reverse().map((w) => {
-                  const hasExtra = Boolean(w.nfmAuditor || w.pkgIssueDetails || w.nfmSnag);
-                  return (
-                    <Fragment key={w.id}>
-                      <tr className="border-t border-line">
-                        <td className="px-3 py-2 font-bold">{w.fiscalYear}</td>
-                        <td className="px-3 py-2 tabular-nums">{w.plannedMonth ? w.plannedMonth.toISOString().slice(0, 7) : "—"}</td>
-                        <td className="px-3 py-2 tabular-nums">{fmtDate(w.prevPmDate)}</td>
-                        <td className="px-3 py-2 tabular-nums">{fmtDate(w.currentPmDate)}</td>
-                        <td className="px-3 py-2 tabular-nums">{w.l1VisitMode === "OFFICE_AUDIT" ? t("audit_office") : fmtDate(w.l1VisitDate)}</td>
-                        <td className="px-3 py-2 tabular-nums">{w.vfVisitMode === "OFFICE_AUDIT" ? t("audit_office") : fmtDate(w.vfVisitDate)}</td>
-                        <td className="px-3 py-2 tabular-nums">{fmtDate(w.packageDate)}{w.packageWeek ? ` (W${w.packageWeek})` : ""}</td>
-                        <td className="px-3 py-2">{w.packageStatus ?? "—"}</td>
-                        <td className="px-3 py-2"><Pill s={w.finalStatus} /></td>
-                        <td className="px-3 py-2 tabular-nums">{w.pmQi != null ? `${w.pmQi}%` : "—"}</td>
-                      </tr>
-                      {hasExtra && (
-                        <tr className="border-t border-line bg-bg/30">
-                          <td colSpan={10} className="px-3 py-2 text-xs">
-                            <details>
-                              <summary className="cursor-pointer font-semibold text-acc">{t("hist_notes")}</summary>
-                              <div className="mt-2 space-y-1">
-                                <p><span className="text-mut">{t("hist_auditor")}:</span> {w.nfmAuditor || "—"}</p>
-                                {w.pkgIssueDetails && <div><span className="text-mut">{t("hist_issue")}:</span><pre className="mt-1 whitespace-pre-wrap">{w.pkgIssueDetails}</pre></div>}
-                                {w.nfmSnag && <div><span className="text-mut">{t("hist_snag")}:</span><pre className="mt-1 whitespace-pre-wrap">{w.nfmSnag}</pre></div>}
-                              </div>
-                            </details>
-                          </td>
-                        </tr>
-                      )}
-                    </Fragment>
-                  );
+                      const hasExtra = Boolean(w.nfmAuditor || w.pkgIssueDetails || w.nfmSnag);
+                      const isNewest = w.id === wos[wos.length - 1]?.id;
+                      return (
+                        <Fragment key={w.id}>
+                          <tr className="border-t border-line">
+                            <td className="px-3 py-2 font-bold">{w.fiscalYear}</td>
+                            <td className="px-3 py-2 tabular-nums">{w.plannedMonth ? w.plannedMonth.toISOString().slice(0, 7) : "—"}</td>
+                            <td className="px-3 py-2 tabular-nums">{fmtDate(w.prevPmDate)}</td>
+                            <td className="px-3 py-2 tabular-nums">{fmtDate(w.currentPmDate)}</td>
+                            <td className="px-3 py-2 tabular-nums">{w.l1VisitMode === "OFFICE_AUDIT" ? t("audit_office") : fmtDate(w.l1VisitDate)}</td>
+                            <td className="px-3 py-2 tabular-nums">{w.vfVisitMode === "OFFICE_AUDIT" ? t("audit_office") : fmtDate(w.vfVisitDate)}</td>
+                            <td className="px-3 py-2 tabular-nums">{fmtDate(w.packageDate)}{w.packageWeek ? ` (W${w.packageWeek})` : ""}</td>
+                            <td className="px-3 py-2">{w.packageStatus ?? "—"}</td>
+                            <td className="px-3 py-2"><Pill s={w.finalStatus} /></td>
+                            <td className="px-3 py-2 tabular-nums">{w.pmQi != null ? `${w.pmQi}%` : "—"}</td>
+                          </tr>
+                          {hasExtra && (
+                            <tr className="border-t border-line bg-bg/30">
+                              <td colSpan={10} className="px-3 py-2">
+                                <ReviewNotes
+                                  auditor={w.nfmAuditor}
+                                  pkgIssue={w.pkgIssueDetails}
+                                  snag={w.nfmSnag}
+                                  defaultOpen={isNewest}
+                                />
+                              </td>
+                            </tr>
+                          )}
+                        </Fragment>
+                      );
                 })}
               </tbody>
             </table>
