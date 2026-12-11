@@ -11,9 +11,10 @@ export type GeoNode = { region: string; subs: { name: string; count: number }[];
 type Props = {
   geo: GeoNode[];
   priorities: string[];
+  onPendingChange?: (pending: boolean) => void;
 };
 
-export default function Filters({ geo, priorities }: Props) {
+export default function Filters({ geo, priorities, onPendingChange }: Props) {
   const t = useT();
   const router = useRouter();
   const pathname = usePathname();
@@ -35,6 +36,10 @@ export default function Filters({ geo, priorities }: Props) {
   useEffect(() => setQ((prev) => (prev === qParam ? prev : qParam)), [qParam]);
 
   useEffect(() => {
+    onPendingChange?.(pending);
+  }, [pending, onPendingChange]);
+
+  useEffect(() => {
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
       if (geoPushTimer.current) clearTimeout(geoPushTimer.current);
@@ -45,8 +50,11 @@ export default function Filters({ geo, priorities }: Props) {
     const p = new URLSearchParams(sp.toString());
     mutate(p);
     if (resetPage) p.delete("page");
-    start(() => router.replace(`${pathname}?${p.toString()}`));
-  }, [sp, pathname, router, start]);
+    onPendingChange?.(true);
+    start(() => {
+      router.replace(`${pathname}?${p.toString()}`, { scroll: false });
+    });
+  }, [sp, pathname, router, start, onPendingChange]);
 
   useEffect(() => {
     const trimmed = q.trim();
@@ -144,7 +152,12 @@ export default function Filters({ geo, priorities }: Props) {
   if (statusParam) chips.push({ key: "status", label: `${t("col_status")}: ${statusParam === "NONE" ? t("status_NONE") : t(statusKey(statusParam as Parameters<typeof statusKey>[0]))}`, onRemove: () => pushParams((p) => p.delete("status")) });
 
   return (
-    <div className={pending ? "opacity-70" : ""}>
+    <div className="relative">
+      {pending ? (
+        <div className="pointer-events-none absolute inset-x-0 -top-1 h-0.5 overflow-hidden rounded bg-line">
+          <div className="h-full w-1/3 animate-pulse bg-acc" />
+        </div>
+      ) : null}
       <div className="space-y-3">
         <div className="w-full">
           <input

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useT } from "@/lib/i18n/client";
 
 export type MultiSelectOption = { value: string; label: string; count?: number; disabled?: boolean };
@@ -18,6 +19,8 @@ type Props = {
   buttonAriaLabel?: string;
 };
 
+type PanelPos = { top: number; left: number; width: number; flipUp: boolean };
+
 export default function MultiSelect({
   label,
   allLabel,
@@ -34,11 +37,52 @@ export default function MultiSelect({
   const [q, setQ] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<PanelPos>({ top: 0, left: 0, width: 288, flipUp: false });
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => setMounted(true), []);
+
+  const recomputePos = useCallback(() => {
+    const el = btnRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const margin = 8;
+    const panelMaxH = Math.min(320, window.innerHeight - margin * 2);
+    const spaceBelow = window.innerHeight - r.bottom - margin;
+    const flipUp = spaceBelow < 200 && r.top > spaceBelow;
+    const width = Math.max(r.width, 256);
+    let left = r.left;
+    if (left + width > window.innerWidth - margin) left = Math.max(margin, window.innerWidth - margin - width);
+    if (left < margin) left = margin;
+    const top = flipUp ? Math.max(margin, r.top - margin) : r.bottom + 4;
+    setPos({ top, left, width, flipUp });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    recomputePos();
+  }, [open, recomputePos]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onScroll = () => recomputePos();
+    const onResize = () => recomputePos();
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", onResize);
+    return () => {
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [open, recomputePos]);
 
   useEffect(() => {
     if (!open) return;
     const onDoc = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
+      const target = e.target as Node;
+      if (rootRef.current && rootRef.current.contains(target)) return;
+      if (panelRef.current && panelRef.current.contains(target)) return;
+      setOpen(false);
     };
     document.addEventListener("mousedown", onDoc);
     return () => document.removeEventListener("mousedown", onDoc);
@@ -106,23 +150,27 @@ export default function MultiSelect({
   }
 
   const count = selected.length;
-  const btnText = count === 0 ? allLabel : count === 1 ? (flat.find((f) => f.value === selected[0])?.label ?? selected[0]) : t("ms_n_selected", { n: count, label });
+  const btnText = count === 0 ? allLabel : count === 1 ? (flat.find((f) => f.value === selected[0])?.label ?? selected[0]) : t("ms_n_selected", { n: count });
 
-  return (
-    <div ref={rootRef} className={`relative min-w-0 ${className ?? ""}`}>
-      <button
-        ref={btnRef}
-        type="button"
-        className="select h-9 w-full min-w-0 text-start"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-label={buttonAriaLabel ?? label}
-        onClick={() => setOpen((o) => !o)}
+  const panel = open && mounted ? (
+    <>
+      <div className="fixed inset-0 z-[60] bg-black/30 sm:hidden" aria-hidden="true" onClick={() => setOpen(false)} />
+      <div
+        ref={panelRef}
+        className="fixed z-[70] rounded-md border border-line bg-card text-ink shadow-md sm:rounded-md"
+        style={{
+          top: pos.flipUp ? undefined : pos.top,
+          bottom: pos.flipUp ? window.innerHeight - pos.top : undefined,
+          left: pos.left,
+          width: typeof window !== "undefined" && window.innerWidth < 640 ? "calc(100vw - 1rem)" : pos.width,
+          maxWidth: "calc(100vw - 1rem)",
+          maxHeight: typeof window !== "undefined" && window.innerWidth < 640 ? "70vh" : "min(320px, calc(100vh - 1rem))",
+        }}
+        role="listbox"
+        aria-multiselectable="true"
+        aria-label={label}
       >
-        <span className="block truncate pe-4">{btnText}</span>
-      </button>
-      {open ? (
-        <div className="absolute start-0 top-full z-30 mt-1 w-full min-w-[16rem] max-w-[min(22rem,calc(100vw-1rem))] rounded-md border border-line bg-card shadow-lg sm:w-max sm:min-w-[18rem]">
+        <div className="flex max-h-[inherit] flex-col">
           {flat.length > 8 ? (
             <div className="border-b border-line p-2">
               <input
@@ -142,7 +190,7 @@ export default function MultiSelect({
               {t("ms_clear")}
             </button>
           </div>
-          <div className="max-h-80 overflow-auto p-1" role="listbox" aria-multiselectable="true" aria-label={label}>
+          <div className="min-h-0 flex-1 overflow-auto p-1">
             {filteredGroups
               ? filteredGroups.map((g) => (
                   <div key={g.label} className="mb-1">
@@ -150,7 +198,7 @@ export default function MultiSelect({
                     {g.options.map((o) => (
                       <label
                         key={o.value}
-                        className="flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-bg"
+                        className="flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-bg focus-within:bg-bg"
                         role="option"
                         aria-selected={selSet.has(o.value)}
                       >
@@ -168,7 +216,7 @@ export default function MultiSelect({
               ? filteredOptions.map((o) => (
                   <label
                     key={o.value}
-                    className="flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-bg"
+                    className="flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-bg focus-within:bg-bg"
                     role="option"
                     aria-selected={selSet.has(o.value)}
                   >
@@ -183,7 +231,24 @@ export default function MultiSelect({
             {visibleValues.length === 0 ? <div className="px-2 py-2 text-sm text-muted">{t("ms_no_matches")}</div> : null}
           </div>
         </div>
-      ) : null}
+      </div>
+    </>
+  ) : null;
+
+  return (
+    <div ref={rootRef} className={`relative min-w-0 ${className ?? ""}`}>
+      <button
+        ref={btnRef}
+        type="button"
+        className="select h-9 w-full min-w-0 text-start"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={buttonAriaLabel ?? label}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <span className="block truncate pe-4">{btnText}</span>
+      </button>
+      {mounted ? createPortal(panel, document.body) : null}
     </div>
   );
 }
