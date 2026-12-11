@@ -8,6 +8,7 @@ import { splitAuditors, computeAllowed } from "@/lib/auditors";
 import ReviewForm from "./ReviewForm";
 import DetailsForm from "./DetailsForm";
 import ReviewNotes from "@/components/ReviewNotes";
+import SiteTabs from "./SiteTabs";
 
 export default async function SiteReviewPage({
   params,
@@ -81,10 +82,7 @@ export default async function SiteReviewPage({
         </dl>
       </div>
 
-      <div className="flex gap-2 border-b border-line">
-        <Link href={`/dashboard/sites/${wo.id}?tab=review`} className={`px-3 py-2 text-sm font-semibold ${tab === "review" ? "border-b-2 border-acc text-acc" : "text-muted hover:text-ink"}`}>{t("tab_review")}</Link>
-        <Link href={`/dashboard/sites/${wo.id}?tab=details`} className={`px-3 py-2 text-sm font-semibold ${tab === "details" ? "border-b-2 border-acc text-acc" : "text-muted hover:text-ink"}`}>{t("tab_details")}</Link>
-      </div>
+      <SiteTabs id={wo.id} tab={tab} />
 
       {tab === "review" ? (
         <div className="rounded-lg border border-line bg-card p-5 shadow-sm">

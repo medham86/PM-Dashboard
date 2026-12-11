@@ -151,7 +151,7 @@ export default async function Sites({ searchParams }: { searchParams: Promise<Si
                 <col style={{ width: "6%" }} />
                 <col style={{ width: "11%" }} />
                 <col style={{ width: "10%" }} />
-                <col style={{ width: "5%" }} />
+                <col style={{ width: "8%" }} />
               </colgroup>
               <thead className={`h-10 ${total > 25 ? "sticky top-0 z-10" : ""}`} style={{ backgroundColor: "color-mix(in srgb, var(--ink) 6%, var(--card))", borderBottom: "1px solid var(--line)" }}>
                 <tr>
@@ -167,12 +167,13 @@ export default async function Sites({ searchParams }: { searchParams: Promise<Si
                   <SortHeader label={t("col_pmqi")} sortKey="pmqi" title={t("col_pmqi")} center />
                   <SortHeader label={t("col_pkg")} sortKey="pkg" title={t("col_pkg")} center />
                   <SortHeader label={t("col_status")} sortKey="status" title={t("col_status")} center />
-                  <th className="px-2 py-2 text-center text-[11px] font-semibold text-muted sm:text-xs tracking-normal [html[lang='en']_&]:tracking-wide" title={t("col_review")}>{t("col_review")}</th>
+                  <th className="px-2 py-2 text-center text-[11px] font-semibold text-muted sm:text-xs tracking-normal [html[lang='en']_&]:tracking-wide" title={t("col_actions")}>{t("col_actions")}</th>
                 </tr>
               </thead>
               <tbody>
                 {rowsFinal.map((r) => {
                   const reviewLabel = t("review_label", { code: r.siteCode });
+                  const editLabel = t("edit_site_aria", { code: r.siteCode });
                   return (
                     <tr key={r.id} className="border-t border-line hover:bg-bg/40">
                       <td className="truncate px-2 py-2 text-center font-bold" title={r.siteCode}>
@@ -191,7 +192,14 @@ export default async function Sites({ searchParams }: { searchParams: Promise<Si
                       <td className="px-2 py-2 text-center"><EditableCell id={r.id} field="packageStatus" value={r.packageStatus} canEdit={editor} /></td>
                       <td className="px-2 py-2 text-center"><EditableCell id={r.id} field="finalStatus" value={r.finalStatus} canEdit={editor} /></td>
                       <td className="px-2 py-2 text-center">
-                        <Link href={`/dashboard/sites/${r.id}`} className="text-acc hover:underline" aria-label={reviewLabel}>{t("col_review")}</Link>
+                        <div className="flex items-center justify-center gap-2">
+                          <Link href={`/dashboard/sites/${r.id}`} className="text-acc hover:underline" aria-label={reviewLabel}>{t("action_review")}</Link>
+                          {editor && (
+                            <Link href={`/dashboard/sites/${r.id}?tab=details`} className="inline-flex items-center justify-center rounded-md border border-line bg-card p-1.5 text-acc hover:bg-bg" title={t("action_edit")} aria-label={editLabel}>
+                              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>
+                            </Link>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -203,11 +211,19 @@ export default async function Sites({ searchParams }: { searchParams: Promise<Si
           <div className="grid gap-3 p-3 lg:hidden">
             {rowsFinal.map((r) => {
               const reviewLabel = t("review_label", { code: r.siteCode });
+              const editLabel = t("edit_site_aria", { code: r.siteCode });
               return (
                 <div key={r.id} className="rounded-lg border border-line bg-bg/30 p-3 text-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <Link href={`/dashboard/history?code=${encodeURIComponent(r.siteCode)}`} className="font-bold text-acc hover:underline" dir="ltr">{r.siteCode}</Link>
-                    <Link href={`/dashboard/sites/${r.id}`} className="text-acc hover:underline" aria-label={reviewLabel}>{t("col_review")}</Link>
+                    <div className="flex items-center gap-2">
+                      <Link href={`/dashboard/sites/${r.id}`} className="text-acc hover:underline" aria-label={reviewLabel}>{t("action_review")}</Link>
+                      {editor && (
+                        <Link href={`/dashboard/sites/${r.id}?tab=details`} className="inline-flex items-center justify-center rounded-md border border-line bg-card p-1.5 text-acc hover:bg-bg" title={t("action_edit")} aria-label={editLabel}>
+                          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>
+                        </Link>
+                      )}
+                    </div>
                   </div>
                   <div className="mt-1 text-muted">{r.nfmRegion} • {r.subRegion}</div>
                   <div className="mt-1 text-xs text-muted">{t("col_power")}: {r.site.powerType ?? "-"}</div>
