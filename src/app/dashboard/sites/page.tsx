@@ -38,16 +38,35 @@ export default async function Sites({ searchParams }: { searchParams: Promise<Si
 
   const orderBy = sortKey === "code" || !sortKey ? buildOrderBy("code", sortDir) : buildOrderBy(sortKey, sortDir);
 
-  const [total, regions, subs, priorities] = await Promise.all([
+  const [total, geoRows, priorities] = await Promise.all([
     db.workOrder.count({ where }),
-    db.workOrder.groupBy({ by: ["nfmRegion"], where: { kind: "PM", fiscalYear: fy, AND: [scope] }, orderBy: { nfmRegion: "asc" } }),
-    db.workOrder.groupBy({ by: ["subRegion"], where: { kind: "PM", fiscalYear: fy, AND: [scope] }, orderBy: { subRegion: "asc" } }),
+    db.workOrder.findMany({
+      where: { kind: "PM", fiscalYear: fy, AND: [scope] },
+      select: { nfmRegion: true, subRegion: true },
+    }),
     db.site.findMany({
       where: { workOrders: { some: { kind: "PM", fiscalYear: fy, AND: [scope] } } },
       select: { priority: true },
       distinct: ["priority"],
     }),
   ]);
+
+  const geoMap = new Map<string, Map<string, number>>();
+  for (const g of geoRows) {
+    const r = (g.nfmRegion ?? "").trim();
+    const s = (g.subRegion ?? "").trim();
+    if (!r) continue;
+    if (!geoMap.has(r)) geoMap.set(r, new Map());
+    const subMap = geoMap.get(r)!;
+    subMap.set(s, (subMap.get(s) ?? 0) + 1);
+  }
+  const geoNodes = [...geoMap.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([region, subMap]) => {
+      const subsArr = [...subMap.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, count]) => ({ name, count }));
+      const count = subsArr.reduce((acc, x) => acc + x.count, 0);
+      return { region, subs: subsArr, count };
+    });
 
   const pages = Math.max(1, Math.ceil(total / size));
   const page = Math.min(Math.max(1, Number(sp.page) || 1), pages);
@@ -59,19 +78,30 @@ export default async function Sites({ searchParams }: { searchParams: Promise<Si
     include: { site: true },
   });
 
-  const qs = (extra: Record<string, string> = {}) =>
-    new URLSearchParams({
-      fy,
-      ...(sp.q && { q: sp.q }),
-      ...(sp.region && { region: sp.region }),
-      ...(sp.sub && { sub: sp.sub }),
-      ...(sp.priority && { priority: sp.priority }),
-      ...(sp.status && { status: sp.status }),
-      ...(sp.sort && { sort: sp.sort }),
-      ...(sp.dir && { dir: sp.dir }),
-      ...(size !== 25 && { size: String(size) }),
-      ...extra,
-    }).toString();
+  const qs = (extra: Record<string, string | string[] | undefined> = {}) => {
+    const p = new URLSearchParams();
+    p.set("fy", fy);
+    if (sp.q) p.set("q", sp.q);
+    const regionsAll = Array.isArray(sp.region) ? sp.region : sp.region ? [sp.region] : [];
+    for (const r of regionsAll) if (r) p.append("region", r);
+    const subsAll = Array.isArray(sp.sub) ? sp.sub : sp.sub ? [sp.sub] : [];
+    for (const s of subsAll) if (s) p.append("sub", s);
+    if (sp.priority) p.set("priority", sp.priority);
+    if (sp.status) p.set("status", sp.status);
+    if (sp.sort) p.set("sort", sp.sort);
+    if (sp.dir) p.set("dir", sp.dir);
+    if (size !== 25) p.set("size", String(size));
+    for (const [k, v] of Object.entries(extra)) {
+      p.delete(k);
+      if (v == null || v === "") continue;
+      if (Array.isArray(v)) {
+        for (const vv of v) if (vv) p.append(k, vv);
+      } else {
+        p.set(k, v);
+      }
+    }
+    return p.toString();
+  };
 
   const priorityList = priorities.map((p) => p.priority).filter((v): v is string => Boolean(v)).sort((a, b) => a.localeCompare(b));
   const from = total === 0 ? 0 : (page - 1) * size + 1;
@@ -85,7 +115,7 @@ export default async function Sites({ searchParams }: { searchParams: Promise<Si
           {years.map((y) => (
             <Link
               key={y.fiscalYear}
-              href={`/dashboard/sites?${new URLSearchParams({ fy: y.fiscalYear, ...(sp.q && { q: sp.q }), ...(sp.region && { region: sp.region }), ...(sp.sub && { sub: sp.sub }), ...(sp.priority && { priority: sp.priority }), ...(sp.status && { status: sp.status }) }).toString()}`}
+              href={`/dashboard/sites?${(() => { const pp = new URLSearchParams({ fy: y.fiscalYear }); if (sp.q) pp.set("q", sp.q); const rs = Array.isArray(sp.region) ? sp.region : sp.region ? [sp.region] : []; for (const r of rs) if (r) pp.append("region", r); const ss = Array.isArray(sp.sub) ? sp.sub : sp.sub ? [sp.sub] : []; for (const s of ss) if (s) pp.append("sub", s); if (sp.priority) pp.set("priority", sp.priority); if (sp.status) pp.set("status", sp.status); return pp.toString(); })()}`}
               className={`rounded-sm px-3 py-1 text-sm font-semibold ${y.fiscalYear === fy ? "bg-acc text-white" : "border border-line bg-card text-acc"}`}
             >
               {y.fiscalYear}
@@ -106,11 +136,7 @@ export default async function Sites({ searchParams }: { searchParams: Promise<Si
       </div>
 
       <div className="mx-auto w-full max-w-[1600px] px-4 md:px-6 space-y-4">
-        <Filters
-          regions={regions.map((r) => r.nfmRegion)}
-          subRegions={subs.map((s) => s.subRegion)}
-          priorities={priorityList}
-        />
+        <Filters geo={geoNodes} priorities={priorityList} />
         <div className="w-full rounded-lg border border-line bg-card shadow-sm">
           <div className="hidden lg:block">
             <table className="w-full table-fixed text-[13px] text-ink">

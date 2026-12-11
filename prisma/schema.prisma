@@ -28,15 +28,17 @@ enum VisitMode {
 }
 
 model Site {
-  code         String      @id            // text: "3011" and "U0743" both exist
+  code         String      @id // text: "3011" and "U0743" both exist
   nfmRegion    String
   subRegion    String
   priority     String?
-  siteClass    String?                    // HC | LC | HUB
+  siteClass    String? // HC | LC | HUB
   powerType    String?
   hasGenerator Boolean     @default(false)
   lat          Float?
   lng          Float?
+  manualFields String[]    @default([])
+  updatedAt    DateTime    @default(now()) @updatedAt
   generators   Generator[]
   workOrders   WorkOrder[]
 
@@ -96,6 +98,8 @@ model WorkOrder {
   technicianId  String?                    // Clerk user id
   raw           Json?                      // original Excel row, for audit
   reading       EmReading?
+  manualFields  String[]       @default([])
+
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
 

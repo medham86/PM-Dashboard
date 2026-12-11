@@ -84,6 +84,8 @@ async function main() {
             hasGenerator: !!s.hasGenerator,
             lat: s.lat ?? null,
             lng: s.lng ?? null,
+            manualFields: Array.isArray(s.manualFields) ? s.manualFields : [],
+            updatedAt: s.updatedAt ? new Date(s.updatedAt) : new Date(),
           },
         });
       }
@@ -138,6 +140,8 @@ async function main() {
             nfmSnag: w.nfmSnag ?? null,
             technicianId: w.technicianId ?? null,
             raw: w.raw ?? undefined,
+            manualFields: Array.isArray(w.manualFields) ? w.manualFields : [],
+            updatedAt: w.updatedAt ? new Date(w.updatedAt) : new Date(),
           },
         });
       }
