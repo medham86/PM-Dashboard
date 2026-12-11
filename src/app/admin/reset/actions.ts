@@ -33,6 +33,7 @@ export type ResetAnalyzeState = {
     sampleErrors: { row: number; key: Key; code?: string }[];
     columnsFound: string[];
     columnsMissing: string[];
+    manualEditsLost?: number;
     deleteCounts: {
       workOrders: number;
       emReadings: number;
@@ -94,89 +95,9 @@ function headerColumnsPreview(parsed: Awaited<ReturnType<typeof parsePmWorkbook>
   return { found, missing };
 }
 
-export async function executeReset(_: ResetExecuteState, fd: FormData): Promise<ResetExecuteState> {
-  const admin = await requireAdmin();
-  const { t } = await getT();
-
-  const mode = (String(fd.get("mode") ?? "A") === "B" ? "B" : "A") as ResetMode;
-  const fy = String(fd.get("fy") ?? "").trim().toUpperCase();
-  const deleteOrphanSites = fd.get("deleteOrphanSites") === "on";
-  const coverageConfirm = fd.get("coverageConfirm") === "on";
-  const confirmPhrase = String(fd.get("confirmPhrase") ?? "").trim();
-  const backupDownloaded = fd.get("backupDownloaded") === "true";
-  const file = fd.get("file");
-
-  if (!/^FY\d{2}-\d{2}$/.test(fy)) return { status: "error", message: t("reset_err_fy") };
-  if (mode !== "A" && mode !== "B") return { status: "error", message: t("reset_err_mode") };
-  if (!backupDownloaded) return { status: "error", message: t("reset_err_no_backup") };
-
-  const expectedPhrase = mode === "A" ? `REPLACE ${fy}` : "DELETE ALL";
-  if (confirmPhrase !== expectedPhrase) return { status: "error", message: t("reset_err_phrase") };
-
-  if (!(file instanceof File) || file.size === 0) return { status: "error", message: t("reset_err_file") };
-  if (!file.name.toLowerCase().endsWith(".xlsx")) return { status: "error", message: t("reset_err_file") };
-  if (file.size > MAX_FILE_BYTES) return { status: "error", message: t("reset_err_file") };
-
-  let parsed;
-  try {
-    const buf = Buffer.from(await file.arrayBuffer());
-    parsed = await parsePmWorkbook(buf, fy);
-  } catch (e) {
-    console.error(e);
-    return { status: "error", message: t("imp_err_read") };
-  }
-
-  const totalRows = parsed.rows.length + parsed.errors.length;
-  const validRows = parsed.rows.length;
-  const invalidRows = parsed.errors.length;
-  if (validRows === 0 || invalidRows / Math.max(totalRows, 1) > INVALID_THRESHOLD) {
-    return { status: "error", message: t("reset_plan_invalid_block") };
-  }
-
-  try {
-    const result = await runResetCore({
-      mode,
-      fy,
-      deleteOrphanSites,
-      coverageConfirm,
-      rows: parsed.rows,
-      fileName: file.name,
-      admin: { id: admin.id, name: admin.name ?? null },
-    });
-
-    revalidatePath("/dashboard", "layout");
-    return {
-      status: "done",
-      message: t("reset_success", {
-        dw: result.deleted.workOrders,
-        ds: result.deleted.sites,
-        dg: result.deleted.generators,
-        de: result.deleted.emReadings,
-        cw: result.created.workOrders,
-        cs: result.created.sites,
-      }),
-      deleted: result.deleted,
-      created: result.created,
-      coverage: result.coverage,
-      timings: result.timings,
-      statements: result.statements,
-    };
-  } catch (e) {
-    if (e instanceof ResetCoreError && e.code === "LOCKED") {
-      return { status: "error", message: t("reset_err_running") };
-    }
-    if (e instanceof ResetCoreError && e.code === "COVERAGE_UNCONFIRMED") {
-      return { status: "error", message: t("reset_coverage_err") };
-    }
-    console.error("executeReset failed", e);
-    return { status: "error", message: t("save_failed") };
-  }
-}
-
 export async function analyzeReset(_: ResetAnalyzeState, fd: FormData): Promise<ResetAnalyzeState> {
   await requireAdmin();
   const { t } = await getT();
-
   const mode = (String(fd.get("mode") ?? "A") === "B" ? "B" : "A") as ResetMode;
   const fy = String(fd.get("fy") ?? "").trim().toUpperCase();
   const deleteOrphanSites = fd.get("deleteOrphanSites") === "on";
@@ -199,19 +120,13 @@ export async function analyzeReset(_: ResetAnalyzeState, fd: FormData): Promise<
   const totalRows = parsed.rows.length + parsed.errors.length;
   const validRows = parsed.rows.length;
   const invalidRows = parsed.errors.length;
-
-  if (validRows === 0) {
-    return { status: "blocked", message: t("reset_plan_invalid_block"), mode, fy, deleteOrphanSites, fileName: file.name };
-  }
-  if (invalidRows / Math.max(totalRows, 1) > INVALID_THRESHOLD) {
-    return { status: "blocked", message: t("reset_plan_invalid_block"), mode, fy, deleteOrphanSites, fileName: file.name };
-  }
+  if (validRows === 0) return { status: "blocked", message: t("reset_plan_invalid_block"), mode, fy, deleteOrphanSites, fileName: file.name };
+  if (invalidRows / Math.max(totalRows, 1) > INVALID_THRESHOLD) return { status: "blocked", message: t("reset_plan_invalid_block"), mode, fy, deleteOrphanSites, fileName: file.name };
 
   const cols = headerColumnsPreview(parsed);
   const fileCodes = new Set(parsed.rows.map((r) => r.code));
-
   let coverage = computeCoverage([], fileCodes);
-  let deleteCounts = { workOrders: 0, emReadings: 0, generators: 0, sites: 0, nfmRiskCount: 0 };
+
   try {
     if (mode === "B") {
       const [woCount, emCount, genCount, siteCount] = await Promise.all([
@@ -231,7 +146,8 @@ export async function analyzeReset(_: ResetAnalyzeState, fd: FormData): Promise<
           ],
         },
       });
-      deleteCounts = { workOrders: woCount, emReadings: emCount, generators: genCount, sites: siteCount, nfmRiskCount };
+      // keep counts in closure for later; compute below
+      var modeBCounters = { woCount, emCount, genCount, siteCount, nfmRiskCount };
     } else {
       const woWhere = { kind: "PM" as const, fiscalYear: fy };
       const woCount = await db.workOrder.count({ where: woWhere });
@@ -262,26 +178,28 @@ export async function analyzeReset(_: ResetAnalyzeState, fd: FormData): Promise<
           sitesToDelete = siteCodesInDb.filter((c) => !hasWo.has(c)).length;
         }
       }
-      deleteCounts = { workOrders: woCount, emReadings: emCount, generators: 0, sites: sitesToDelete, nfmRiskCount };
+      var modeACounters = { woCount, emCount, sitesToDelete, nfmRiskCount };
     }
-
-    const existingFySites = await db.workOrder.findMany({
-      where: { kind: "PM", fiscalYear: fy },
-      select: { siteCode: true },
-      distinct: ["siteCode"],
-    });
-    coverage = computeCoverage(
-      existingFySites.map((site) => site.siteCode),
-      fileCodes,
-    );
   } catch (e) {
     console.error(e);
     return { status: "error", message: t("save_failed"), mode, fy, deleteOrphanSites, fileName: file.name };
   }
 
+  const existingFySites = await db.workOrder.findMany({ where: { kind: "PM", fiscalYear: fy }, select: { siteCode: true }, distinct: ["siteCode"] });
+  let manualEditsLost = 0;
+  try {
+    const [manualWoCount, manualSiteCount] = await Promise.all([
+      db.workOrder.count({ where: { kind: "PM", fiscalYear: fy, NOT: { manualFields: { isEmpty: true } } } }),
+      db.site.count({ where: { NOT: { manualFields: { isEmpty: true } } } }),
+    ]);
+    manualEditsLost = manualWoCount + manualSiteCount;
+  } catch (e) {
+    manualEditsLost = 0;
+  }
+  coverage = computeCoverage(existingFySites.map((s) => s.siteCode), fileCodes);
+
   const allDbSites = await db.site.findMany({ select: { code: true } });
   const missingInFile = allDbSites.map((s) => s.code).filter((c) => !fileCodes.has(c));
-
   let scopeRegionsNoData: string[] = [];
   try {
     const scopes = await db.userScope.findMany({ select: { nfmRegion: true }, distinct: ["nfmRegion"] });
@@ -297,6 +215,9 @@ export async function analyzeReset(_: ResetAnalyzeState, fd: FormData): Promise<
   }
 
   const fileBase64 = Buffer.from(await file.arrayBuffer()).toString("base64");
+  const deleteCounts = mode === "B"
+    ? { workOrders: modeBCounters!.woCount, emReadings: modeBCounters!.emCount, generators: modeBCounters!.genCount, sites: modeBCounters!.siteCount, nfmRiskCount: modeBCounters!.nfmRiskCount }
+    : { workOrders: modeACounters!.woCount, emReadings: modeACounters!.emCount, generators: 0, sites: modeACounters!.sitesToDelete, nfmRiskCount: modeACounters!.nfmRiskCount };
 
   return {
     status: "ready",
@@ -305,16 +226,16 @@ export async function analyzeReset(_: ResetAnalyzeState, fd: FormData): Promise<
     deleteOrphanSites,
     fileName: file.name,
     fileBase64,
-    backupDownloaded: false,
     summary: {
       totalRows,
       validRows,
       invalidRows,
-      sampleErrors: parsed.errors.slice(0, 50),
+      sampleErrors: parsed.errors.slice(0, 10),
       columnsFound: cols.found,
       columnsMissing: cols.missing,
+      manualEditsLost,
       deleteCounts,
-      createCounts: { workOrders: parsed.rows.length, sites: fileCodes.size },
+      createCounts: { workOrders: validRows, sites: new Set(parsed.rows.map((r) => r.code)).size },
       missingSitesInDbNotInFile: { count: missingInFile.length, examples: missingInFile.slice(0, 20) },
       coverage,
       scopeRegionsNoData,
@@ -323,12 +244,91 @@ export async function analyzeReset(_: ResetAnalyzeState, fd: FormData): Promise<
   };
 }
 
+export async function executeReset(_: ResetExecuteState, fd: FormData): Promise<ResetExecuteState> {
+  const admin = await requireAdmin();
+  const { t } = await getT();
+  const mode = (String(fd.get("mode") ?? "A") === "B" ? "B" : "A") as ResetMode;
+  const fy = String(fd.get("fy") ?? "").trim().toUpperCase();
+  const deleteOrphanSites = fd.get("deleteOrphanSites") === "on";
+  const coverageConfirm = fd.get("coverageConfirm") === "on";
+  const confirmPhrase = String(fd.get("confirmPhrase") ?? "").trim();
+  const backupDownloaded = fd.get("backupDownloaded") === "true";
+  const file = fd.get("file");
+
+  if (!/^FY\d{2}-\d{2}$/.test(fy)) return { status: "error", message: t("reset_err_fy") };
+  if (mode !== "A" && mode !== "B") return { status: "error", message: t("reset_err_mode") };
+  if (!backupDownloaded) return { status: "error", message: t("reset_err_no_backup") };
+  const expectedPhrase = mode === "A" ? `REPLACE ${fy}` : "DELETE ALL";
+  if (confirmPhrase !== expectedPhrase) return { status: "error", message: t("reset_err_phrase") };
+  if (!(file instanceof File) || file.size === 0) return { status: "error", message: t("reset_err_file") };
+  if (!file.name.toLowerCase().endsWith(".xlsx")) return { status: "error", message: t("reset_err_file") };
+  if (file.size > MAX_FILE_BYTES) return { status: "error", message: t("reset_err_file") };
+
+  let parsed;
+  try {
+    const buf = Buffer.from(await file.arrayBuffer());
+    parsed = await parsePmWorkbook(buf, fy);
+  } catch (e) {
+    console.error(e);
+    return { status: "error", message: t("imp_err_read") };
+  }
+  if (parsed.rows.length === 0) return { status: "error", message: t("reset_plan_invalid_block") };
+
+  try {
+    const result = await runResetCore({
+      mode,
+      fy,
+      deleteOrphanSites,
+      coverageConfirm,
+      rows: parsed.rows,
+      fileName: file.name,
+      admin: { id: admin.id, name: admin.name },
+    });
+    try {
+      await db.auditLog.create({
+        data: {
+          action: "RESET_DATA",
+          siteCode: "-",
+          userId: admin.id,
+          userName: admin.name,
+          oldValue: null,
+          newValue: JSON.stringify({
+            mode,
+            fy,
+            deleted: result.deleted,
+            created: result.created,
+            coverage: result.coverage,
+            timings: result.timings,
+            statements: result.statements,
+          }),
+        },
+      });
+    } catch (e) {
+      console.error("Reset audit log failed", e);
+    }
+    revalidatePath("/dashboard", "layout");
+    revalidatePath("/admin/users");
+    return {
+      status: "done",
+      message: t("reset_done"),
+      deleted: result.deleted,
+      created: result.created,
+      coverage: result.coverage,
+      timings: result.timings,
+      statements: result.statements,
+    };
+  } catch (e) {
+    if (e instanceof ResetCoreError && e.code === "LOCKED") return { status: "error", message: t("reset_err_locked") };
+    if (e instanceof ResetCoreError && e.code === "COVERAGE_UNCONFIRMED") return { status: "error", message: t("reset_err_coverage") };
+    console.error(e);
+    return { status: "error", message: t("save_failed") };
+  }
+}
+
 export async function checkResetStatus(fyInput: string): Promise<ResetStatusState> {
   await requireAdmin();
-
   const fy = fyInput.trim().toUpperCase();
   if (!/^FY\d{2}-\d{2}$/.test(fy)) return { status: "error", message: "invalid_fy", fy };
-
   try {
     const fyWhere = { kind: "PM" as const, fiscalYear: fy };
     const [workOrders, fySites, sitesTotal, lastReset, lockRes] = await Promise.all([
@@ -340,33 +340,17 @@ export async function checkResetStatus(fyInput: string): Promise<ResetStatusStat
         orderBy: { createdAt: "desc" },
         select: { createdAt: true, newValue: true },
       }),
-      db.$queryRawUnsafe<{ locked: boolean }[]>(
-        "SELECT pg_try_advisory_xact_lock(hashtext('pm_reset_lock')) as locked",
-      ),
+      db.$queryRawUnsafe<{ locked: boolean }[]>("SELECT pg_try_advisory_xact_lock(hashtext('pm_reset_lock')) as locked"),
     ]);
-
     let summary: string | null = lastReset?.newValue ?? null;
     if (summary) {
       try {
-        const parsed = JSON.parse(summary) as {
-          mode?: string;
-          fy?: string;
-          deleted?: unknown;
-          created?: unknown;
-          coverage?: unknown;
-        };
-        summary = JSON.stringify({
-          mode: parsed.mode,
-          fy: parsed.fy,
-          deleted: parsed.deleted,
-          created: parsed.created,
-          coverage: parsed.coverage,
-        });
+        const parsed = JSON.parse(summary) as { mode?: string; fy?: string; deleted?: unknown; created?: unknown; coverage?: unknown };
+        summary = JSON.stringify({ mode: parsed.mode, fy: parsed.fy, deleted: parsed.deleted, created: parsed.created, coverage: parsed.coverage });
       } catch {
-        // keep the raw summary
+        // keep raw
       }
     }
-
     return {
       status: "ok",
       fy,

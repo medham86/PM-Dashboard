@@ -219,6 +219,7 @@ const en = {
   import_overwrite_checkbox: "Let Excel overwrite manual edits",
   import_overwrite_help: "When checked, imported values replace manual edits for those fields and remove the manual badge.",
   reset_manual_edits_lost: "Manual edits will be lost: {n} records have manual overrides.",
+  reset_manual_edits_tick: "I understand manual edits will be lost",
   rn_title: "Review notes",
   rn_issues_count: "{n} issues",
   rn_snags_count: "{n} snags",
@@ -487,6 +488,9 @@ const en = {
   aud_update_records_label: "Also update existing records that use the old name (affects {n} records). Replace by exact token only.",
   aud_collision_warn: 'Another active auditor has the same name; saved as "{name}" to avoid conflicts.',
   aud_sync_users: "Sync NFM accounts from Clerk",
+  reset_done: "Reset completed.",
+  reset_err_locked: "Reset is already running. Please wait and try again.",
+  reset_err_coverage: "Coverage confirmation is required.",
 } as const;
 
 export type Key = keyof typeof en;
@@ -710,6 +714,7 @@ const ar: Record<Key, string> = {
   import_overwrite_checkbox: "السماح للإكسل بالكتابة فوق التعديلات اليدوية",
   import_overwrite_help: "عند التحديد، ستستبدل القيم المستوردة التعديلات اليدوية لهذه الحقول وستُزال شارة اليدوي.",
   reset_manual_edits_lost: "سيتم فقدان التعديلات اليدوية: {n} سجلًا به تعديلات يدوية.",
+  reset_manual_edits_tick: "أفهم أن التعديلات اليدوية ستفقد",
   rn_title: "ملاحظات المراجعة",
   rn_issues_count: "{n} مشاكل",
   rn_snags_count: "{n} ملاحظات",
@@ -974,6 +979,9 @@ const ar: Record<Key, string> = {
   aud_update_records_label: "تحديث السجلات الحالية التي تستخدم الاسم القديم أيضًا (يؤثر على {n} سجل). استبدال مطابق بالكامل فقط.",
   aud_collision_warn: 'يوجد مدقق نشط آخر بنفس الاسم؛ تم الحفظ كـ "{name}" لتجنب التعارض.',
   aud_sync_users: "مزامنة حسابات NFM من Clerk",
+  reset_done: "اكتملت إعادة التعيين.",
+  reset_err_locked: "إعادة التعيين قيد التشغيل بالفعل. يرجى الانتظار والمحاولة مرة أخرى.",
+  reset_err_coverage: "تأكيد التغطية مطلوب.",
 };
 
 export const DICT: Record<Lang, Record<Key, string>> = { en, ar };

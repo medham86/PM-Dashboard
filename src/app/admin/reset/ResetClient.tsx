@@ -27,6 +27,7 @@ export default function ResetClient() {
   const [analyzeState, setAnalyzeState] = useState<ResetAnalyzeState>(initialAnalyze);
   const [backupDownloaded, setBackupDownloaded] = useState(false);
   const [coverageConfirm, setCoverageConfirm] = useState(false);
+  const [manualEditsConfirm, setManualEditsConfirm] = useState(false);
   const [confirmPhrase, setConfirmPhrase] = useState("");
   const [executeState, setExecuteState] = useState<ResetExecuteState>(initialExecute);
   const [executing, setExecuting] = useState(false);
@@ -47,13 +48,14 @@ export default function ResetClient() {
     startTransition(async () => {
       const res = await analyzeReset(initialAnalyze, fd);
       setAnalyzeState(res);
-      setCoverageConfirm(false);
-      setExecuteState(initialExecute);
-      setTimedOut(false);
-      setStatusState(initialStatus);
-      if (res.status === "ready") setStep(2);
-    });
-  }
+    setCoverageConfirm(false);
+    setManualEditsConfirm(false);
+    setExecuteState(initialExecute);
+    setTimedOut(false);
+    setStatusState(initialStatus);
+    if (res.status === "ready") setStep(2);
+  });
+}
 
   async function onDownloadBackup() {
     if (!analyzeState.summary || !fy) return;
@@ -131,6 +133,7 @@ export default function ResetClient() {
   const dangerBorder = "border-[var(--late)]";
   const coverage = analyzeState.summary?.coverage;
   const requiresCoverageConfirm = Boolean(coverage?.requiresConfirm);
+  const manualLost = analyzeState.summary?.manualEditsLost ?? 0;
 
   return (
     <div className="space-y-6">
@@ -195,13 +198,18 @@ export default function ResetClient() {
       {analyzeState.status === "ready" && analyzeState.summary && (
         <section className={`rounded-lg border ${dangerBorder} bg-card p-4 shadow-sm space-y-3`}>
           <h2 className="text-lg font-bold">{t("reset_plan_title")}</h2>
-          <p className="text-sm">
-            {t("reset_plan_rows", {
-              total: analyzeState.summary.totalRows,
-              valid: analyzeState.summary.validRows,
-              invalid: analyzeState.summary.invalidRows,
-            })}
-          </p>
+      <p className="text-sm">
+        {t("reset_plan_rows", {
+          total: analyzeState.summary.totalRows,
+          valid: analyzeState.summary.validRows,
+          invalid: analyzeState.summary.invalidRows,
+        })}
+      </p>
+      {manualLost > 0 && (
+        <div className="rounded-md border border-late bg-bg p-3 text-sm font-semibold text-late">
+          {t("reset_manual_edits_lost", { n: String(manualLost) })}
+        </div>
+      )}
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <p className="text-sm font-semibold">{t("reset_plan_cols_found")}</p>
